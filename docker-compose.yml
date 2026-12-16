@@ -1,27 +1,15 @@
-# Dispatch — production stack (Docker Compose & Coolify)
-#
-#   echo "DOMAIN=mail.example.com" > .env
-#   docker compose up -d
-#
-# The only setting is DOMAIN. Database password, encryption key and all other
-# secrets are generated on first boot; everything else is configured in the
-# browser (first-run wizard at https://<DOMAIN>/setup, then /admin).
-#
-# Nothing is published on the host. Put a reverse proxy with TLS in front of
-# app:3000 — Coolify does this for you; for plain Docker see
-# docker-compose.override.example.yml (bundled Caddy) and docs/self-hosting.md.
-#
-# Coolify: deploy this file as-is. Set the domain of the `app` service to
-# https://<your-domain>:3000 and the environment variable DOMAIN=<your-domain>.
-# Step by step: docs/coolify.md
+# BoltHub Mail — Dispatch source-build deployment
+# Self-hosted on OVH using Coolify
 
 services:
   app:
-    image: ghcr.io/codextde/dispatch:${DISPATCH_VERSION:-latest}
+    image: bolthub-mail:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    pull_policy: build
     restart: unless-stopped
     environment:
-      # Public hostname, e.g. mail.example.com. On Coolify it falls back to the
-      # domain assigned to this service (magic variable SERVICE_FQDN_APP_3000).
       DOMAIN: ${DOMAIN:-${SERVICE_FQDN_APP_3000}}
     volumes:
       - dispatch-data:/data
@@ -39,18 +27,20 @@ services:
       start_period: 60s
 
   worker:
-    image: ghcr.io/codextde/dispatch:${DISPATCH_VERSION:-latest}
+    image: bolthub-mail:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    pull_policy: build
     command: worker
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:-${SERVICE_FQDN_APP_3000}}
-      # let in-flight sends finish on shutdown (must stay below stop_grace_period)
       WORKER_SHUTDOWN_TIMEOUT_MS: "25000"
     volumes:
       - dispatch-data:/data
       - dispatch-secrets:/secrets:ro
     depends_on:
-      # the app applies database migrations on start
       app:
         condition: service_healthy
     stop_grace_period: 30s
@@ -62,9 +52,6 @@ services:
       POSTGRES_USER: dispatch
       POSTGRES_DB: dispatch
       POSTGRES_PASSWORD_FILE: /secrets/db_password
-    # On first boot, generate a random password into the shared secrets volume.
-    # On every boot, set the role's password from that file (so it's the single
-    # source of truth), then hand over to the official Postgres entrypoint.
     entrypoint:
       - /bin/sh
       - -euc
@@ -87,7 +74,6 @@ services:
       - dispatch-db:/var/lib/postgresql/data
       - dispatch-secrets:/secrets
     healthcheck:
-      # TCP check: only passes once the real server is up (not the init-time socket-only server)
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "dispatch", "-d", "dispatch"]
       interval: 5s
       timeout: 5s
