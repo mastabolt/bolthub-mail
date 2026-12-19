@@ -92,6 +92,85 @@ export function assertSameOrigin(req: Request) {
 export type ApiContext = OrgContext & { via: "session" | "api_key"; apiKeyId?: string }
 
 /**
+ * Opt-in BoltHub owner bridge. The issuer validates signatures, expiry and
+ * current authorization on every API request. Never follow redirects or
+ * accept an issuer URL provided by the caller. Native Dispatch workspace
+ * membership, user status, roles and billing locks still apply.
+ */
+async function requireBoltHubOrg(token: string, slug: string): Promise<ApiContext> {
+  if (process.env.BOLTHUB_AUTH_BRIDGE_ENABLED !== "true") {
+    throw new ApiError(401, "Invalid API key", "unauthenticated")
+  }
+  if (token.length > 8192 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) {
+    throw new ApiError(401, "Invalid BoltHub identity", "unauthenticated")
+  }
+
+  let claims: { active?: unknown; org?: unknown; dispatchUserId?: unknown; exp?: unknown } | null
+  try {
+    const response = await fetch("https://auth.bolthub.net/api/bolthub/internal/dispatch/introspect", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    })
+    if (response.status === 401 || response.status === 403) {
+      throw new ApiError(401, "Invalid BoltHub identity", "unauthenticated")
+    }
+    if (!response.ok) throw new ApiError(503, "BoltHub identity service unavailable", "identity_unavailable")
+    claims = await response.json()
+  } catch (err) {
+    if (err instanceof ApiError) throw err
+    throw new ApiError(503, "BoltHub identity service unavailable", "identity_unavailable")
+  }
+
+  const now = Math.floor(Date.now() / 1000)
+  if (!claims || claims.active !== true || claims.org !== slug ||
+      typeof claims.dispatchUserId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(claims.dispatchUserId) ||
+      typeof claims.exp !== "number" || !Number.isSafeInteger(claims.exp) ||
+      claims.exp <= now || claims.exp > now + 330) {
+    throw new ApiError(401, "Invalid BoltHub identity", "unauthenticated")
+  }
+
+  const rows = await db
+    .select({ org: schema.organizations, membership: schema.memberships, role: schema.roles, user: schema.users })
+    .from(schema.organizations)
+    .innerJoin(schema.memberships, and(eq(schema.memberships.orgId, schema.organizations.id), eq(schema.memberships.userId, claims.dispatchUserId)))
+    .innerJoin(schema.roles, eq(schema.roles.id, schema.memberships.roleId))
+    .innerJoin(schema.users, eq(schema.users.id, schema.memberships.userId))
+    .where(eq(schema.organizations.slug, slug))
+    .limit(1)
+  const row = rows[0]
+  if (!row || row.membership.status !== "active" || row.user.status !== "active" ||
+      claims.exp <= Math.floor(Date.now() / 1000)) {
+    throw new ApiError(401, "Invalid BoltHub identity", "unauthenticated")
+  }
+
+  return {
+    session: {
+      id: `bolthub:${row.user.id}`,
+      userId: row.user.id,
+      tokenHash: "",
+      ip: null,
+      userAgent: null,
+      deviceLabel: "BoltHub identity bridge",
+      impersonatorId: null,
+      createdAt: new Date(),
+      lastUsedAt: new Date(),
+      expiresAt: new Date(claims.exp * 1000),
+    },
+    user: row.user,
+    org: row.org,
+    membership: row.membership,
+    role: row.role,
+    permissions: new Set(row.role.permissions),
+    locked: await computeLock(row.org),
+    via: "api_key",
+  }
+}
+
+/**
  * Authenticate a request for workspace `slug`. Accepts session cookies and
  * API keys (API keys are bound to one workspace and act as their creator).
  */
@@ -99,6 +178,7 @@ export async function requireApiOrg(req: NextRequest, slug: string): Promise<Api
   const authz = req.headers.get("authorization")
   if (authz?.startsWith("Bearer ")) {
     const token = authz.slice(7).trim()
+    if (token.includes(".")) return requireBoltHubOrg(token, slug)
     const key = await db.query.apiKeys.findFirst({
       where: and(
         eq(schema.apiKeys.keyHash, hashToken(token)),
