@@ -37,6 +37,8 @@ services:
     environment:
       DOMAIN: ${DOMAIN:-${SERVICE_FQDN_APP_3000}}
       WORKER_SHUTDOWN_TIMEOUT_MS: "25000"
+      # Enable only after BoltHub owns Chat mention email delivery.
+      DISABLE_CHAT_MENTION_EMAILS: ${DISABLE_CHAT_MENTION_EMAILS:-false}
     volumes:
       - dispatch-data:/data
       - dispatch-secrets:/secrets:ro

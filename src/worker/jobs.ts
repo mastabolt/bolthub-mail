@@ -8,6 +8,7 @@ import { escapeHtml } from "@/lib/inbox/templates"
 import { deliverRuleWebhook } from "./webhooks"
 import { createLogger } from "./log"
 import { runPool } from "./pool"
+import { skipNativeChatMentionEmail } from "./chat-mention-email-policy"
 
 /**
  * Generic background jobs (`jobs` table, see src/server/jobs.ts).
@@ -122,6 +123,14 @@ export async function handleNotifyEmail(payload: Record<string, unknown>) {
   if (!id) throw new PermanentJobError("Missing notificationId")
   const n = await db.query.notifications.findFirst({ where: eq(schema.notifications.id, id) })
   if (!n || n.readAt) return
+  if (await skipNativeChatMentionEmail(n, async (conversationId) => {
+    const [conversation] = await db
+      .select({ kind: schema.conversations.kind })
+      .from(schema.conversations)
+      .where(and(eq(schema.conversations.id, conversationId), eq(schema.conversations.orgId, n.orgId)))
+      .limit(1)
+    return conversation?.kind
+  })) return
   const [row] = await db
     .select({ user: schema.users, org: schema.organizations, status: schema.memberships.status })
     .from(schema.memberships)
