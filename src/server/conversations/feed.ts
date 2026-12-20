@@ -9,7 +9,7 @@ import { visibleWhere, type Ctx, type InboxScope } from "./scope"
 
 /* ------------------------------ Notifications ------------------------------ */
 
-export async function listNotifications(ctx: Ctx, opts: { cursor?: string | null; limit?: number; unreadOnly?: boolean }): Promise<NotificationPage> {
+export async function listNotifications(ctx: Ctx, opts: { cursor?: string | null; limit?: number; unreadOnly?: boolean; mailComments?: boolean }): Promise<NotificationPage> {
   const n = schema.notifications
   const limit = Math.min(Math.max(opts.limit ?? 30, 1), 100)
   let before: Date | null = null
@@ -17,7 +17,7 @@ export async function listNotifications(ctx: Ctx, opts: { cursor?: string | null
     before = new Date(opts.cursor)
     if (Number.isNaN(before.getTime())) throw new ApiError(400, "Invalid cursor", "invalid_cursor")
   }
-  const base = and(eq(n.orgId, ctx.org.id), eq(n.userId, ctx.user.id))
+  const base = and(eq(n.orgId, ctx.org.id), eq(n.userId, ctx.user.id), opts.mailComments ? and(inArray(n.type, ['comment', 'mention']), sql`exists (select 1 from ${schema.conversations} where ${schema.conversations.id} = ${n.conversationId} and ${schema.conversations.kind} = 'email')`) : undefined)
   const [rows, counts] = await Promise.all([
     db
       .select()

@@ -20,7 +20,7 @@ export function SplitAuthLayout({
       <div className="flex min-h-dvh flex-col px-5 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-10">
         <header className="flex items-center justify-between">
           <Link href={homeHref} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <Logo name={productName} />
+            <Logo name={productName} hideWhenEmbedded />
           </Link>
         </header>
         <main className="flex flex-1 items-center justify-center py-10">
@@ -60,7 +60,7 @@ export function CenteredAuthLayout({
       {banner}
       <header className="relative flex items-center justify-between px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-5 sm:px-8">
         <Link href={homeHref} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <Logo name={productName} />
+          <Logo name={productName} hideWhenEmbedded />
         </Link>
         {headerRight}
       </header>

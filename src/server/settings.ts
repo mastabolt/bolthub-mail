@@ -15,7 +15,7 @@ import { encrypt, maskSecret, tryDecrypt } from "@/server/crypto"
 
 export const settingsSchemas = {
   general: z.object({
-    instanceName: z.string().default("Dispatch"),
+    instanceName: z.string().default("BoltHub Mail"),
     /**
      * private: single company / self-hosted. Marketing site hidden, invite only.
      * saas: public hosted service with marketing site, public signups and billing.
@@ -51,7 +51,7 @@ export const settingsSchemas = {
     user: z.string().default(""),
     passwordEnc: z.string().default(""),
     sesRegion: z.string().default("eu-central-1"),
-    fromName: z.string().default("Dispatch"),
+    fromName: z.string().default("BoltHub Mail"),
     fromEmail: z.string().default(""),
     replyTo: z.string().default(""),
   }),
@@ -102,7 +102,7 @@ export const settingsSchemas = {
     allowOrgKeys: z.boolean().default(true),
   }),
   branding: z.object({
-    productName: z.string().default("Dispatch"),
+    productName: z.string().default("BoltHub Mail"),
     logoUrl: z.string().default(""),
     accentColor: z.string().default(""),
     supportUrl: z.string().default(""),
@@ -145,6 +145,11 @@ export async function getSettings<K extends SettingsSection>(key: K): Promise<Se
   }
   const parsed = settingsSchemas[key].safeParse(raw)
   const value = (parsed.success ? parsed.data : settingsSchemas[key].parse({})) as Settings<K>
+  // Normalize legacy default branding without overwriting custom settings.
+  const names = value as unknown as Record<string, unknown>
+  if (key === "branding" && names.productName === "Dispatch") names.productName = "BoltHub Mail"
+  if (key === "general" && names.instanceName === "Dispatch") names.instanceName = "BoltHub Mail"
+  if (key === "email" && names.fromName === "Dispatch") names.fromName = "BoltHub Mail"
   cache.set(key, { value, at: Date.now() })
   return value
 }

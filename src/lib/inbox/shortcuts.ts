@@ -79,7 +79,7 @@ export const SHORTCUTS: Record<ShortcutAction, Definition> = {
   mute: { label: "Mute notifications", group: "Conversation", dispatch: [], gmail: ["m"] },
   markRead: { label: "Mark as read", group: "Conversation", dispatch: [], gmail: ["shift+i"] },
   markUnread: { label: "Mark as unread", group: "Conversation", dispatch: ["u"], gmail: ["shift+u"] },
-  trash: { label: "Move to trash", group: "Conversation", dispatch: ["#"], gmail: ["#"] },
+  trash: { label: "Move to trash", group: "Conversation", dispatch: ["#", "Delete"], gmail: ["#", "Delete"] },
   spam: { label: "Mark as spam", group: "Conversation", dispatch: ["!"], gmail: ["!"] },
   select: { label: "Select", group: "Conversation", dispatch: ["x"], gmail: ["x"] },
   selectAll: { label: "Select all", group: "Conversation", dispatch: ["mod+a"], gmail: ["mod+a"] },

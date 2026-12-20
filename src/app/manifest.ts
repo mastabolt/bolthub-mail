@@ -1,11 +1,11 @@
 import type { MetadataRoute } from "next"
 
-/** PWA manifest: Dispatch can be installed to the home screen on mobile and desktop. */
+/** PWA manifest: BoltHub Mail can be installed to the home screen on mobile and desktop. */
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Dispatch",
-    short_name: "Dispatch",
-    description: "The open-source collaborative inbox for teams.",
+    name: "BoltHub Mail",
+    short_name: "BoltHub Mail",
+    description: "Shared inboxes and collaboration for BoltHub.",
     id: "/",
     start_url: "/login",
     scope: "/",

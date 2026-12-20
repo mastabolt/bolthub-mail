@@ -9,19 +9,16 @@ import { cn } from "@/lib/utils"
 const COLS = 28
 const ROWS = 18
 
-// An open "D" with a line entering it (the Dispatch mark), drawn on the matrix.
+// BoltHub lightning silhouette on the dot matrix.
 function isMarkCell(x: number, y: number) {
-  const cx = 15.5
-  const cy = 8.5
-  // entering line
-  if (y >= 8 && y <= 9 && x >= 3 && x <= 14) return true
-  // left edge of the D (top and bottom arms)
-  if ((y === 2 || y === 15) && x >= 9 && x <= 16) return true
-  // bowl of the D
-  const dx = x - cx
-  const dy = (y - cy) * 1.05
-  const r = Math.sqrt(dx * dx + dy * dy)
-  return x >= 16 && r >= 5.6 && r <= 7.2
+  const points = [[16, 1], [7, 10], [13, 10], [11, 17], [21, 7], [15, 7]]
+  let hit = false
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [xi, yi] = points[i]
+    const [xj, yj] = points[j]
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) hit = !hit
+  }
+  return hit
 }
 
 // Tiny deterministic PRNG so server and client render the same field.
@@ -44,7 +41,7 @@ export function DotMatrix({ className }: { className?: string }) {
           cy={y * 10 + 5}
           r={mark ? 2.6 : 1.5}
           className={cn(
-            mark ? "fill-brand" : sparkle ? "fill-brand/70 animate-pulse-dot" : "fill-white/[0.09]"
+            mark ? "fill-blue-400" : sparkle ? "fill-blue-400/70 animate-pulse-dot" : "fill-white/[0.09]"
           )}
           style={
             mark
@@ -62,7 +59,7 @@ export function DotMatrix({ className }: { className?: string }) {
       viewBox={`0 0 ${COLS * 10} ${ROWS * 10}`}
       className={cn("h-auto w-full", className)}
       role="img"
-      aria-label="Dispatch signal"
+      aria-label="BoltHub Mail signal"
     >
       {cells}
     </svg>
@@ -73,10 +70,10 @@ const FEATURES = [
   "Shared inboxes on Gmail, Outlook or any IMAP mailbox",
   "Internal comments, @mentions and assignments",
   "Rules, analytics and a full REST API",
-  "Open source — self-host free or use the cloud",
+  "Integrated with your BoltHub workspace",
 ]
 
-export function SignalPanel({ productName = "Dispatch", className }: { productName?: string; className?: string }) {
+export function SignalPanel({ productName = "BoltHub Mail", className }: { productName?: string; className?: string }) {
   return (
     <div
       className={cn(

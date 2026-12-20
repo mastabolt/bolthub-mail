@@ -10,9 +10,9 @@ export const GET = route<{ slug: string }>(async (req, { params }) => {
   assertApiScope(ctx, "conversations.read")
   const q = parseQuery(
     req,
-    z.object({ cursor: z.string().max(64).optional(), limit: z.coerce.number().int().min(1).max(100).optional(), unread: z.enum(["1", "0"]).optional() })
+    z.object({ cursor: z.string().max(64).optional(), limit: z.coerce.number().int().min(1).max(100).optional(), unread: z.enum(["1", "0"]).optional(), mailComments: z.enum(["1", "0"]).optional() })
   )
-  return json(await listNotifications(ctx, { cursor: q.cursor, limit: q.limit, unreadOnly: q.unread === "1" }))
+  return json(await listNotifications(ctx, { cursor: q.cursor, limit: q.limit, unreadOnly: q.unread === "1", mailComments: q.mailComments === "1" }))
 })
 
 /** POST /api/w/[slug]/notifications { ids?: uuid[], all?: true, read?: boolean = true } → { updated } */

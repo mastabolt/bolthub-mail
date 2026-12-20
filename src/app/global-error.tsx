@@ -18,7 +18,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
         }}
       >
         <div>
-          <h1 style={{ fontSize: 28, fontWeight: 600, letterSpacing: "-0.03em", margin: 0 }}>Dispatch hit an unexpected error.</h1>
+          <h1 style={{ fontSize: 28, fontWeight: 600, letterSpacing: "-0.03em", margin: 0 }}>BoltHub Mail hit an unexpected error.</h1>
           {error.digest && <p style={{ fontFamily: "ui-monospace, monospace", fontSize: 12, color: "#737373" }}>Reference: {error.digest}</p>}
           <button
             onClick={reset}

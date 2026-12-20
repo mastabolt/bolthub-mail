@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { Download, ExternalLink, X } from "lucide-react"
+import { Download, ExternalLink, MessageCircle, X } from "lucide-react"
 import type { AttachmentInfo } from "@/lib/inbox/types"
 
 const base = "/w/bolthub"
@@ -22,6 +22,9 @@ export function BoltHubMailTabs({ children }: { children: React.ReactNode }) {
   const href = path + (query ? "?" + query : "")
   const search = path.startsWith(base + "/search") ? new URLSearchParams(query).get("q") || "" : ""
   const searchId = search ? "search:" + search : ""
+  const [embedded, setEmbedded] = useState(false)
+  useEffect(() => { setEmbedded(window.parent !== window) }, [])
+  const conversationId = path.match(/^\/w\/bolthub\/(?:inbox[^/]*|team[^/]*|label[^/]*|assigned[^/]*|all|closed|starred|snoozed|drafts|scheduled|sent|unassigned|mentions|spam|trash|search)\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/?$/i)?.[1]
   const [tabs, setTabs] = useState<Tab[]>([])
   const [mailHref, setMailHref] = useState(base + "/inbox")
   const [attachmentId, setAttachmentId] = useState("")
@@ -52,12 +55,13 @@ export function BoltHubMailTabs({ children }: { children: React.ReactNode }) {
     if (t.id === searchId && !attachmentId) router.push(mailHref)
   }
   return <>
-    {tabs.length > 0 && <div className="flex shrink-0 items-center overflow-x-auto border-b bg-background text-xs">
-      <button type="button" onClick={goMail} className={`shrink-0 border-b-2 px-4 py-2.5 ${!searchId && !active ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground"}`}>Mail</button>
+    {(tabs.length > 0 || (embedded && conversationId && !active)) && <div className="flex shrink-0 items-center overflow-x-auto border-b bg-background text-xs">
+      {tabs.length > 0 && <button type="button" onClick={goMail} className={`shrink-0 border-b-2 px-4 py-2.5 ${!searchId && !active ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground"}`}>Mail</button>}
       {tabs.map(t => <div key={t.id} className={`flex max-w-56 shrink-0 items-center border-b-2 ${(attachmentId || searchId) === t.id ? "border-primary font-medium" : "border-transparent text-muted-foreground"}`}>
         <button type="button" className="max-w-44 truncate px-3 py-2.5" title={t.title} onClick={() => {if(t.attachment) setAttachmentId(t.id); else {setAttachmentId(""); router.push(t.href)}}}>{t.attachment ? "" : "Search: "}{t.title}</button>
         <button type="button" className="mr-2 rounded p-1 hover:bg-muted" aria-label={"Close " + t.title} onClick={() => close(t)}><X className="size-3.5"/></button>
       </div>)}
+      {embedded && conversationId && !active && <button type="button" className="ml-auto flex shrink-0 items-center gap-1.5 px-3 py-2 text-muted-foreground hover:text-foreground" onClick={() => { for (const origin of ['https://bolthub.net', 'https://www.bolthub.net']) window.parent.postMessage({ type: 'bolthub:share-mail', conversationId }, origin) }}><MessageCircle className="size-4"/> Share in Chat</button>}
     </div>}
     <div className={active ? "hidden" : "flex min-h-0 flex-1 flex-col overflow-hidden"}>{children}</div>
     {active && <AttachmentTab key={active.id} attachment={active}/>}

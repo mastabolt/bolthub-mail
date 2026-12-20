@@ -12,15 +12,15 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     metadataBase: new URL(getAppUrl()),
     title: {
-      default: "Dispatch — The open-source collaborative inbox for teams",
-      template: "%s · Dispatch",
+      default: "BoltHub Mail — Shared inboxes for your team",
+      template: "%s · BoltHub Mail",
     },
     description:
-      "Shared inboxes, internal comments, assignments and automation on top of Gmail, Outlook or any IMAP mailbox. Open source, self-hostable, or hosted for $50/month.",
-    applicationName: "Dispatch",
-    openGraph: { type: "website", siteName: "Dispatch" },
+      "Shared inboxes, internal comments, assignments and automation on top of Gmail, Outlook or any IMAP mailbox. Integrated mail and collaboration for BoltHub.",
+    applicationName: "BoltHub Mail",
+    openGraph: { type: "website", siteName: "BoltHub Mail" },
     twitter: { card: "summary_large_image" },
-    appleWebApp: { capable: true, title: "Dispatch", statusBarStyle: "default" },
+    appleWebApp: { capable: true, title: "BoltHub Mail", statusBarStyle: "default" },
   }
 }
 
