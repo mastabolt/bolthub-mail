@@ -411,6 +411,26 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
             )
           })}
         </Section>
+        {slug === "bolthub" && (
+          <Section id="bolthub-services" title="BoltHub">
+            <a href="https://bolthub.net/bolthub/home" className="group/nav flex h-8 min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px] text-sidebar-foreground/80 outline-none hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring">
+              <Layers className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate">BoltHub Home</span>
+            </a>
+            {[
+              { href: "tasks", label: "BoltHub Tasks", icon: SquareCheckBig },
+              { href: "calendar", label: "Calendar", icon: CalendarClock },
+              { href: "drive", label: "Drive", icon: Layers },
+              { href: "contacts", label: "BoltHub Contacts", icon: Contact },
+              { href: "chat", label: "BoltHub Chat", icon: Hash },
+            ].map(({ href, label, icon: Icon }) => (
+              <a key={href} href={`https://bolthub.net/bolthub/${href}`} className="group/nav flex h-8 min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px] text-sidebar-foreground/80 outline-none hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring">
+                <Icon className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate">{label}</span>
+              </a>
+            ))}
+          </Section>
+        )}
       </nav>
 
       <div className="flex shrink-0 items-center gap-0.5 border-t border-sidebar-border px-2 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
