@@ -439,7 +439,7 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
         <Tooltip>
           <TooltipTrigger asChild>
             <Button variant="ghost" size="icon-sm" asChild className="max-lg:size-10">
-              <Link href={`${base}/tasks`} onClick={onNavigate} aria-label="Tasks">
+              <Link href={slug === "bolthub" ? "https://bolthub.net/bolthub/tasks" : `${base}/tasks`} onClick={onNavigate} aria-label="Tasks">
                 <SquareCheckBig />
               </Link>
             </Button>
