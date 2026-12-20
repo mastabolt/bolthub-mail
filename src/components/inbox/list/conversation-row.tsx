@@ -63,7 +63,7 @@ export const ConversationRow = memo(function ConversationRow({
   const now = useNow()
   const snoozed = item.snoozedUntil && new Date(item.snoozedUntil).getTime() > now
   const labels = item.labelIds.map((id) => label(id)).filter(Boolean)
-  const assignees = item.assigneeIds.map((id) => member(id)).filter(Boolean)
+  const assigneeNames = item.assigneeIds.map(id => id === meId ? "Me" : memberName(member(id), "Unavailable member"))
   const lead = item.participants[0] ?? item.lastFrom
 
   const directMember = isChat && !item.subject ? member(item.chatMemberIds.find((id) => id !== meId)) : undefined
@@ -234,7 +234,7 @@ export const ConversationRow = memo(function ConversationRow({
             </span>
           </div>
 
-          {(labels.length > 0 || assignees.length > 0) && (
+          {(labels.length > 0 || (!isChat && item.assigneeIds.length > 0)) && (
             <div className="mt-1.5 flex items-center gap-1">
               <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
                 {labels.slice(0, 3).map((l) => (
@@ -248,12 +248,16 @@ export const ConversationRow = memo(function ConversationRow({
                 ))}
                 {labels.length > 3 && <span className="text-[10.5px] text-muted-foreground">+{labels.length - 3}</span>}
               </div>
-              {assignees.length > 0 && (
-                <div className="flex shrink-0 -space-x-1.5" title={`Assigned to ${assignees.map((a) => memberName(a)).join(", ")}`}>
-                  {assignees.slice(0, 3).map((a) => (
-                    <UserAvatar key={a!.id} name={a!.name} email={a!.email} src={a!.avatarUrl} size="xs" className="ring-2 ring-card" />
-                  ))}
-                </div>
+              {!isChat && item.assigneeIds.length > 0 && (
+                <span className="flex min-w-0 max-w-[65%] shrink-0 items-center gap-1 text-[11px] font-medium text-blue-700 dark:text-blue-300" title={`Assigned to ${assigneeNames.join(", ")}`}>
+                  <span className="flex shrink-0 -space-x-1">
+                    {item.assigneeIds.slice(0, 2).map(id => {
+                      const a = member(id)
+                      return <UserAvatar key={id} name={a?.name} email={a?.email} src={a?.avatarUrl} size="xs" className="ring-2 ring-card" />
+                    })}
+                  </span>
+                  <span className="truncate">Assigned to {assigneeNames.join(", ")}</span>
+                </span>
               )}
             </div>
           )}

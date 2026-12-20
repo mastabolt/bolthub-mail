@@ -393,16 +393,29 @@ export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails }: 
             <Plus className="size-3" /> Label
           </button>
         )}
-        {assignees.length > 0 && (
-          <span className="inline-flex items-center gap-1 text-muted-foreground md:hidden">
-            · {assignees.map((a) => (a!.id === meId ? "You" : firstName(a))).join(", ")}
+        <button
+          type="button"
+          disabled={!writable}
+          onClick={() => setPicker("assign")}
+          className="ml-auto inline-flex max-w-full min-w-0 items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 text-left disabled:cursor-default enabled:hover:bg-muted"
+          aria-label={conv.assigneeIds.length ? "Assigned to " + conv.assigneeIds.map(id => id === meId ? "Me" : memberName(member(id), "Unavailable member")).join(", ") : "Unassigned"}
+          title={writable ? "Change assignment" : undefined}
+        >
+          {conv.assigneeIds.length ? (
+            <span className="flex shrink-0 -space-x-1">
+              {conv.assigneeIds.slice(0, 3).map(id => {
+                const a = member(id)
+                return <UserAvatar key={id} name={a?.name} email={a?.email} src={a?.avatarUrl} size="sm" className="ring-2 ring-card" />
+              })}
+            </span>
+          ) : <UserPlus className="size-4 shrink-0 text-muted-foreground" />}
+          <span className="min-w-0">
+            <span className="block text-[10px] leading-3 text-muted-foreground">Assigned to</span>
+            <span className={cn("block break-words text-xs font-semibold", conv.assigneeIds.length ? "text-blue-700 dark:text-blue-300" : "text-muted-foreground")}>
+              {conv.assigneeIds.length ? conv.assigneeIds.map(id => id === meId ? "Me" : memberName(member(id), "Unavailable member")).join(", ") : "Unassigned"}
+            </span>
           </span>
-        )}
-        {assignees.length > 0 && (
-          <span className="ml-auto text-muted-foreground max-md:hidden">
-            Assigned to {assignees.map((a) => (a!.id === meId ? "you" : memberName(a))).join(", ")}
-          </span>
-        )}
+        </button>
       </div>
 
       {writable && <MergeDialog conv={conv} open={picker === "merge"} onOpenChange={(o) => setPicker(o ? "merge" : null)} />}
