@@ -11,6 +11,7 @@ services:
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:-${SERVICE_FQDN_APP_3000}}
+      BOLTHUB_DISPATCH_SSO_SECRET: ${BOLTHUB_DISPATCH_SSO_SECRET:-}
       BOLTHUB_AUTH_BRIDGE_ENABLED: ${BOLTHUB_AUTH_BRIDGE_ENABLED:-false}
     volumes:
       - dispatch-data:/data

@@ -27,7 +27,7 @@ function isHttpsDeployment() {
  * lets them load their chunks). Email bodies render in sandboxed iframes
  * without script execution; remote images there are governed by the sanitizer.
  */
-function contentSecurityPolicy(nonce: string) {
+function contentSecurityPolicy(nonce: string, boltHubMail: boolean) {
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""} https://js.stripe.com`,
@@ -35,7 +35,7 @@ function contentSecurityPolicy(nonce: string) {
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
     "media-src 'self' blob: data:",
-    `connect-src 'self'${isDev ? " ws: wss:" : ""} https://api.stripe.com`,
+    `connect-src 'self'${isDev ? " ws: wss:" : ""} https://api.stripe.com${boltHubMail ? " https://auth.bolthub.net" : ""}`,
     "frame-src 'self' blob: https://js.stripe.com https://checkout.stripe.com",
     "frame-ancestors 'none'",
     "object-src 'none'",
@@ -59,7 +59,7 @@ export function proxy(req: NextRequest) {
   }
 
   const nonce = btoa(crypto.randomUUID())
-  const csp = contentSecurityPolicy(nonce)
+  const csp = contentSecurityPolicy(nonce, pathname.startsWith("/w/bolthub/"))
   const requestHeaders = new Headers(req.headers)
   requestHeaders.set("x-nonce", nonce)
   requestHeaders.set("Content-Security-Policy", csp)

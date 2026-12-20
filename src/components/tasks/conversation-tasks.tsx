@@ -16,7 +16,12 @@ import { useTaskMutations, useTaskOptions, useTasks, type TaskDto, type TaskOpti
  * Compact task list for the conversation sidebar: shows the conversation's
  * tasks, lets members add one inline ("Follow up @maya fri") and open details.
  */
-export function ConversationTasks({
+import { BoltHubConversationTasks } from "./bolthub-conversation-tasks"
+
+export function ConversationTasks(props: { slug: string; conversationId: string; className?: string; defaultCollapsed?: boolean }) {
+  return props.slug === "bolthub" ? <section className={props.className} aria-label="Tasks"><h3 className="py-2 text-xs font-medium text-muted-foreground">BoltHub Tasks</h3><BoltHubConversationTasks key={props.conversationId} conversationId={props.conversationId}/></section> : <DispatchConversationTasks {...props}/>
+}
+function DispatchConversationTasks({
   slug,
   conversationId,
   className,

@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { formatBytes } from "@/lib/inbox/format"
 import type { AttachmentInfo } from "@/lib/inbox/types"
 import { cn } from "@/lib/utils"
+import { openBoltHubAttachment } from "./bolthub-mail-tabs"
 import type { UploadItem } from "./composer/use-uploads"
 
 const IMAGE_RE = /^image\/(png|jpe?g|gif|webp|avif|bmp)$/
@@ -31,7 +32,7 @@ export function AttachmentList({ attachments, className }: { attachments: Attach
           <button
             key={a.id}
             type="button"
-            onClick={() => setPreview(a)}
+            onClick={() => { if (!openBoltHubAttachment(a)) setPreview(a) }}
             className="group/att relative overflow-hidden rounded-lg border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
             title={a.filename}
           >
@@ -50,7 +51,7 @@ export function AttachmentList({ attachments, className }: { attachments: Attach
             </span>
             {isPdf(a) && (
               <Button variant="ghost" size="icon-xs" asChild>
-                <a href={`${a.url}?inline=1`} target="_blank" rel="noopener noreferrer" aria-label={`Open ${a.filename}`}>
+                <a href={`${a.url}?inline=1`} onClick={e => { if (openBoltHubAttachment(a)) e.preventDefault() }} target="_blank" rel="noopener noreferrer" aria-label={`Open ${a.filename}`}>
                   <ExternalLink />
                 </a>
               </Button>

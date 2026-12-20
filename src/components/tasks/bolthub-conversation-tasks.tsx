@@ -1,0 +1,83 @@
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import { Plus } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { useOrg } from "@/components/app/org-provider"
+
+type Task = { id: string; title: string; status: string; workspace_scope: string; due_date?: string | null }
+type TaskResponse = { ok: boolean; configured: boolean; scopes: string[]; tasks: Task[]; pendingCount: number; error?: string }
+const scopeName = (scope: string) => (({ "eha-properties": "EHA Properties", "camet-travel": "Camet Travel", nutreevit: "Nutreevit", personal: "Personal", family: "Family" } as Record<string, string>)[scope] || scope)
+
+export function BoltHubConversationTasks({ conversationId }: { conversationId: string }) {
+  const { user } = useOrg()
+  const [data, setData] = useState<TaskResponse | null>(null)
+  const [error, setError] = useState("")
+  const [adding, setAdding] = useState(false)
+  const [title, setTitle] = useState("")
+  const [scope, setScope] = useState("")
+  const [dueDate, setDueDate] = useState("")
+  const [saving, setSaving] = useState(false)
+  const [revision, setRevision] = useState(0)
+  const guard = useRef(false)
+  const url = `https://auth.bolthub.net/api/bolthub/mail/native-tasks/${encodeURIComponent(conversationId)}?dispatchUserId=${encodeURIComponent(user.id)}`
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setError("")
+    fetch(url, { credentials: "include", cache: "no-store", signal: controller.signal })
+      .then(async r => {
+        const result = await r.json() as TaskResponse
+        if (!r.ok || !result.ok) throw new Error(result.error || "Connect your BoltHub account")
+        if (!controller.signal.aborted) {
+          setData(result)
+          setScope(current => result.scopes.includes(current) ? current : "")
+        }
+      }).catch(() => {
+        if (!controller.signal.aborted) {
+          setData(null)
+          setError("BoltHub Tasks unavailable. Sign into BoltHub with the same linked account, then retry.")
+        }
+      })
+    return () => controller.abort()
+  }, [url, revision])
+
+  async function addTask(e: React.FormEvent) {
+    e.preventDefault()
+    if (guard.current || !title.trim() || !data?.configured || !data.scopes.includes(scope)) return
+    guard.current = true; setSaving(true); setError("")
+    try {
+      const r = await fetch(url, {
+        method: "POST", credentials: "include", cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: title.trim(), scope, dueDate: dueDate || null })
+      })
+      const result = await r.json()
+      if (!r.ok || !result.ok) throw new Error(result.error || "Task could not be created")
+      setTitle(""); setDueDate(""); setAdding(false); setRevision(n => n + 1)
+    } catch (err) { setError(err instanceof Error ? err.message : "Task could not be created") }
+    finally { guard.current = false; setSaving(false) }
+  }
+
+  return <div className="space-y-2 text-[13px]">
+    <div className="flex items-center justify-between gap-2">
+      <a href="https://bolthub.net/bolthub/tasks" className="text-xs text-muted-foreground hover:underline">Open BoltHub Tasks ↗</a>
+      <Button type="button" variant="ghost" size="icon-sm" title="Add BoltHub task" aria-label="Add BoltHub task" disabled={!data?.configured || !data.scopes.length} onClick={() => setAdding(v => !v)}><Plus /></Button>
+    </div>
+    {error && <p role="alert" className="text-xs text-destructive">{error} <button type="button" onClick={() => setRevision(n => n + 1)} className="underline">Retry</button></p>}
+    {!data && !error && <p className="text-xs text-muted-foreground">Loading tasks…</p>}
+    {data && !data.configured && <p className="text-xs text-muted-foreground">Vikunja is not configured. No tasks will be created.</p>}
+    {data?.configured && !data.tasks.length && !adding && <p className="text-xs text-muted-foreground">No linked tasks.</p>}
+    {data?.tasks.map(t => <div key={t.id} className="rounded-md border px-2 py-1.5">
+      <div className={t.status === "done" ? "line-through text-muted-foreground" : "font-medium"}>{t.title}</div>
+      <div className="text-xs text-muted-foreground">{scopeName(t.workspace_scope)}{t.due_date ? " · " + t.due_date : ""} · {t.status === "done" ? "Completed" : t.status === "in_progress" ? "In progress" : "To do"}</div>
+    </div>)}
+    {!!data?.pendingCount && <p className="text-xs text-muted-foreground">{data.pendingCount} older tasks awaiting sync.</p>}
+    {adding && <form onSubmit={addTask} className="space-y-2 rounded-md border p-2">
+      <input required maxLength={300} value={title} onChange={e => setTitle(e.target.value)} placeholder="Task title" aria-label="Task title" className="w-full rounded border bg-background px-2 py-1.5"/>
+      <select required aria-label="BoltHub workspace" value={scope} onChange={e => setScope(e.target.value)} className="w-full rounded border bg-background p-1.5"><option value="">Choose workspace</option>{data?.scopes.map(s => <option value={s} key={s}>{scopeName(s)}</option>)}</select>
+      <input type="date" aria-label="Due date" value={dueDate} onChange={e => setDueDate(e.target.value)} className="w-full rounded border bg-background p-1.5"/>
+      <div className="flex justify-end gap-1"><Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => setAdding(false)}>Cancel</Button><Button type="submit" size="sm" disabled={saving || !title.trim() || !scope}>{saving ? "Creating…" : "Create task"}</Button></div>
+    </form>}
+  </div>
+}
