@@ -23,6 +23,7 @@ services:
       # Public hostname, e.g. mail.example.com. On Coolify it falls back to the
       # domain assigned to this service (magic variable SERVICE_FQDN_APP_3000).
       DOMAIN: ${DOMAIN:-${SERVICE_FQDN_APP_3000}}
+      BOLTHUB_DISPATCH_SSO_SECRET: ${BOLTHUB_DISPATCH_SSO_SECRET:-}
     volumes:
       - dispatch-data:/data
       - dispatch-secrets:/secrets:ro
