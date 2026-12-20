@@ -17,6 +17,7 @@ import type { Bootstrap } from "@/lib/inbox/types"
 import { InboxProvider, useInbox } from "./inbox-provider"
 import { ResizeHandle } from "./resize-handle"
 import { Sidebar } from "./sidebar"
+import { BoltHubMailTabs } from "./bolthub-mail-tabs"
 
 const CommandPalette = dynamic(() => import("./command-palette").then((m) => m.CommandPalette), { ssr: false })
 const ComposeDialog = dynamic(() => import("./compose-dialog").then((m) => m.ComposeDialog), { ssr: false })
@@ -137,7 +138,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         </SheetContent>
       </Sheet>
 
-      <main className="flex h-full min-w-0 flex-1 flex-col">{children}</main>
+      <main className="flex h-full min-w-0 flex-1 flex-col">{slug === "bolthub" ? <Suspense fallback={children}><BoltHubMailTabs>{children}</BoltHubMailTabs></Suspense> : children}</main>
       <Suspense>
         <ComposeFromUrl />
       </Suspense>
