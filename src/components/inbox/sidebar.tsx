@@ -440,11 +440,7 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
         <NotificationsButton onNavigate={onNavigate} />
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon-sm" asChild className="max-lg:size-10">
-              <Link href={slug === "bolthub" ? "https://bolthub.net/bolthub/tasks" : `${base}/tasks`} onClick={onNavigate} aria-label="Tasks">
-                <SquareCheckBig />
-              </Link>
-            </Button>
+            {slug === "bolthub" ? <Button type="button" variant="ghost" size="icon-sm" className="max-lg:size-10" aria-label="Tasks" onClick={() => { window.dispatchEvent(new Event("bolthub:open-email-tasks")); onNavigate?.() }}><SquareCheckBig /></Button> : <Button variant="ghost" size="icon-sm" asChild className="max-lg:size-10"><Link href={`${base}/tasks`} onClick={onNavigate} aria-label="Tasks"><SquareCheckBig /></Link></Button>}
           </TooltipTrigger>
           <TooltipContent>Tasks</TooltipContent>
         </Tooltip>

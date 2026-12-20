@@ -9,11 +9,11 @@ type Task = { id: string; title: string; status: string; workspace_scope: string
 type TaskResponse = { ok: boolean; configured: boolean; scopes: string[]; tasks: Task[]; pendingCount: number; error?: string }
 const scopeName = (scope: string) => (({ "eha-properties": "EHA Properties", "camet-travel": "Camet Travel", nutreevit: "Nutreevit", personal: "Personal", family: "Family" } as Record<string, string>)[scope] || scope)
 
-export function BoltHubConversationTasks({ conversationId }: { conversationId: string }) {
+export function BoltHubConversationTasks({ conversationId, initialAdding = false }: { conversationId: string; initialAdding?: boolean }) {
   const { user } = useOrg()
   const [data, setData] = useState<TaskResponse | null>(null)
   const [error, setError] = useState("")
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState(initialAdding)
   const [title, setTitle] = useState("")
   const [scope, setScope] = useState("")
   const [dueDate, setDueDate] = useState("")
@@ -61,7 +61,7 @@ export function BoltHubConversationTasks({ conversationId }: { conversationId: s
 
   return <div className="space-y-2 text-[13px]">
     <div className="flex items-center justify-between gap-2">
-      <a href="https://bolthub.net/bolthub/tasks" className="text-xs text-muted-foreground hover:underline">Open BoltHub Tasks ↗</a>
+      <a href="https://bolthub.net/bolthub/tasks" className="text-xs text-muted-foreground hover:underline">View all tasks ↗</a>
       <Button type="button" variant="ghost" size="icon-sm" title="Add BoltHub task" aria-label="Add BoltHub task" disabled={!data?.configured || !data.scopes.length} onClick={() => setAdding(v => !v)}><Plus /></Button>
     </div>
     {error && <p role="alert" className="text-xs text-destructive">{error} <button type="button" onClick={() => setRevision(n => n + 1)} className="underline">Retry</button></p>}
@@ -73,7 +73,7 @@ export function BoltHubConversationTasks({ conversationId }: { conversationId: s
       <div className="text-xs text-muted-foreground">{scopeName(t.workspace_scope)}{t.due_date ? " · " + t.due_date : ""} · {t.status === "done" ? "Completed" : t.status === "in_progress" ? "In progress" : "To do"}</div>
     </div>)}
     {!!data?.pendingCount && <p className="text-xs text-muted-foreground">{data.pendingCount} older tasks awaiting sync.</p>}
-    {adding && <form onSubmit={addTask} className="space-y-2 rounded-md border p-2">
+    {adding && data?.configured && <form onSubmit={addTask} className="space-y-2 rounded-md border p-2">
       <input required maxLength={300} value={title} onChange={e => setTitle(e.target.value)} placeholder="Task title" aria-label="Task title" className="w-full rounded border bg-background px-2 py-1.5"/>
       <select required aria-label="BoltHub workspace" value={scope} onChange={e => setScope(e.target.value)} className="w-full rounded border bg-background p-1.5"><option value="">Choose workspace</option>{data?.scopes.map(s => <option value={s} key={s}>{scopeName(s)}</option>)}</select>
       <input type="date" aria-label="Due date" value={dueDate} onChange={e => setDueDate(e.target.value)} className="w-full rounded border bg-background p-1.5"/>

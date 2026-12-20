@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { Download, ExternalLink, MessageCircle, X } from "lucide-react"
+import { Download, ExternalLink, MessageCircle, SquareCheckBig, X } from "lucide-react"
 import type { AttachmentInfo } from "@/lib/inbox/types"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { BoltHubConversationTasks } from "@/components/tasks/bolthub-conversation-tasks"
 
 const base = "/w/bolthub"
 type Tab = { id: string; title: string; href: string; attachment?: AttachmentInfo }
@@ -25,6 +27,12 @@ export function BoltHubMailTabs({ children }: { children: React.ReactNode }) {
   const [embedded, setEmbedded] = useState(false)
   useEffect(() => { setEmbedded(window.parent !== window) }, [])
   const conversationId = path.match(/^\/w\/bolthub\/(?:inbox[^/]*|team[^/]*|label[^/]*|assigned[^/]*|all|closed|starred|snoozed|drafts|scheduled|sent|unassigned|mentions|spam|trash|search)\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/?$/i)?.[1]
+  const [taskDialogOpen, setTaskDialogOpen] = useState(false)
+  useEffect(() => {
+    const open = () => setTaskDialogOpen(true)
+    window.addEventListener("bolthub:open-email-tasks", open)
+    return () => window.removeEventListener("bolthub:open-email-tasks", open)
+  }, [])
   const [tabs, setTabs] = useState<Tab[]>([])
   const [mailHref, setMailHref] = useState(base + "/inbox")
   const [attachmentId, setAttachmentId] = useState("")
@@ -55,13 +63,15 @@ export function BoltHubMailTabs({ children }: { children: React.ReactNode }) {
     if (t.id === searchId && !attachmentId) router.push(mailHref)
   }
   return <>
-    {(tabs.length > 0 || (embedded && conversationId && !active)) && <div className="flex shrink-0 items-center overflow-x-auto border-b bg-background text-xs">
+    <Dialog open={taskDialogOpen} onOpenChange={setTaskDialogOpen}><DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>{conversationId ? "Tasks for this email" : "BoltHub Tasks"}</DialogTitle><DialogDescription>{conversationId ? "Create a linked follow-up or review this email’s tasks." : "Select an email to create a linked task."}</DialogDescription></DialogHeader>{conversationId ? <BoltHubConversationTasks key={conversationId} conversationId={conversationId} initialAdding/> : <a href="https://bolthub.net/bolthub/tasks" className="text-primary underline">View all tasks</a>}</DialogContent></Dialog>
+    {(tabs.length > 0 || (conversationId && !active)) && <div className="flex shrink-0 items-center overflow-x-auto border-b bg-background text-xs">
       {tabs.length > 0 && <button type="button" onClick={goMail} className={`shrink-0 border-b-2 px-4 py-2.5 ${!searchId && !active ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground"}`}>Mail</button>}
       {tabs.map(t => <div key={t.id} className={`flex max-w-56 shrink-0 items-center border-b-2 ${(attachmentId || searchId) === t.id ? "border-primary font-medium" : "border-transparent text-muted-foreground"}`}>
         <button type="button" className="max-w-44 truncate px-3 py-2.5" title={t.title} onClick={() => {if(t.attachment) setAttachmentId(t.id); else {setAttachmentId(""); router.push(t.href)}}}>{t.attachment ? "" : "Search: "}{t.title}</button>
         <button type="button" className="mr-2 rounded p-1 hover:bg-muted" aria-label={"Close " + t.title} onClick={() => close(t)}><X className="size-3.5"/></button>
       </div>)}
-      {embedded && conversationId && !active && <button type="button" className="ml-auto flex shrink-0 items-center gap-1.5 px-3 py-2 text-muted-foreground hover:text-foreground" onClick={() => { for (const origin of ['https://bolthub.net', 'https://www.bolthub.net']) window.parent.postMessage({ type: 'bolthub:share-mail', conversationId }, origin) }}><MessageCircle className="size-4"/> Share in Chat</button>}
+      {conversationId && !active && <button type="button" className="ml-auto flex shrink-0 items-center gap-1.5 px-3 py-2 text-muted-foreground hover:text-foreground" onClick={() => setTaskDialogOpen(true)}><SquareCheckBig className="size-4"/> Tasks</button>}
+      {embedded && conversationId && !active && <button type="button" className=" flex shrink-0 items-center gap-1.5 px-3 py-2 text-muted-foreground hover:text-foreground" onClick={() => { for (const origin of ['https://bolthub.net', 'https://www.bolthub.net']) window.parent.postMessage({ type: 'bolthub:share-mail', conversationId }, origin) }}><MessageCircle className="size-4"/> Share in Chat</button>}
     </div>}
     <div className={active ? "hidden" : "flex min-h-0 flex-1 flex-col overflow-hidden"}>{children}</div>
     {active && <AttachmentTab key={active.id} attachment={active}/>}
