@@ -86,6 +86,7 @@ export async function listChats(ctx: Ctx): Promise<ChatSummary[]> {
       memberIds: c.chatMemberIds,
       lastActivityAt: c.lastActivityAt,
       snippet: c.snippet,
+      lastAuthorId: sql<string | null>`(SELECT cm.author_id FROM comments cm WHERE cm.conversation_id = ${c.id} AND cm.deleted_at IS NULL ORDER BY cm.created_at DESC, cm.id DESC LIMIT 1)`,
       unread: sql<boolean>`${unreadSql(me)}`,
     })
     .from(c)
@@ -100,6 +101,7 @@ export async function listChats(ctx: Ctx): Promise<ChatSummary[]> {
     unread: Boolean(r.unread),
     lastActivityAt: r.lastActivityAt.toISOString(),
     snippet: r.snippet,
+    lastMessageOwn: r.lastAuthorId === null ? null : r.lastAuthorId === me,
   }))
 }
 
