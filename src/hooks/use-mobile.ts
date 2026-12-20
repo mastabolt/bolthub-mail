@@ -1,6 +1,6 @@
 import * as React from "react"
 
-const MOBILE_BREAKPOINT = 768
+const MOBILE_BREAKPOINT = 961
 const QUERY = `(max-width: ${MOBILE_BREAKPOINT - 1}px)`
 
 function subscribe(onChange: () => void) {
@@ -9,7 +9,7 @@ function subscribe(onChange: () => void) {
   return () => mql.removeEventListener("change", onChange)
 }
 
-/** True below the `md` breakpoint (768px). Server render assumes desktop. */
+/** True below the `md` breakpoint (961px). Server render assumes desktop. */
 export function useIsMobile() {
   return React.useSyncExternalStore(
     subscribe,
