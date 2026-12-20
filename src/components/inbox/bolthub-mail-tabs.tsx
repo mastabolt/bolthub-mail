@@ -1,11 +1,12 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Download, ExternalLink, MessageCircle, SquareCheckBig, X } from "lucide-react"
 import type { AttachmentInfo } from "@/lib/inbox/types"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { BoltHubConversationTasks } from "@/components/tasks/bolthub-conversation-tasks"
+import { useInbox } from "./inbox-provider"
 
 const base = "/w/bolthub"
 type Tab = { id: string; title: string; href: string; attachment?: AttachmentInfo }
@@ -19,7 +20,28 @@ export function openBoltHubAttachment(a: AttachmentInfo) {
 
 export function BoltHubMailTabs({ children }: { children: React.ReactNode }) {
   const router = useRouter()
+  const { meId, bootstrap } = useInbox()
+  const restoredMailbox = useRef(false)
   const path = usePathname()
+  // Keep the shared/personal account choice per authenticated user and device.
+  // Only redirect the initial generic Inbox route; explicit navigation remains available.
+  useEffect(() => {
+    const accounts = bootstrap.accounts
+    const storageKey = "bolthub.classic.last-mailbox." + meId
+    const accountId = path.match(/^\/w\/bolthub\/inbox\.([^/]+)(?:\/|$)/)?.[1]
+    if (accountId && accounts.some(a => a.id === accountId)) {
+      restoredMailbox.current = true
+      try { window.localStorage.setItem(storageKey, accountId) } catch { /* optional preference */ }
+      return
+    }
+    if (restoredMailbox.current || !accounts.length) return
+    restoredMailbox.current = true
+    if (path !== base + "/inbox" && path !== base + "/inbox/") return
+    let last = ""
+    try { last = window.localStorage.getItem(storageKey) || "" } catch { /* optional preference */ }
+    const target = accounts.find(a => a.id === last) || accounts[0]
+    if (target) router.replace(base + "/inbox." + encodeURIComponent(target.id))
+  }, [path, meId, bootstrap.accounts, router])
   const query = useSearchParams().toString()
   const href = path + (query ? "?" + query : "")
   const search = path.startsWith(base + "/search") ? new URLSearchParams(query).get("q") || "" : ""
