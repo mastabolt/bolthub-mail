@@ -57,6 +57,30 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     onOpenConversation: (id) => router.push(`/w/${slug}/inbox/${id}`),
   })
 
+  // Only the authenticated BoltHub workspace can notify the trusted parent.
+  // Links to other BoltHub services navigate the existing outer shell.
+  useEffect(() => {
+    if (slug !== "bolthub" || window.parent === window) return
+    const parents = ["https://bolthub.net", "https://www.bolthub.net"]
+    function send(message: { type: string; area?: string }) {
+      for (const origin of parents) window.parent.postMessage(message, origin)
+    }
+    send({ type: "bolthub:mail-ready" })
+    function navigate(event: MouseEvent) {
+      const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null
+      if (!(anchor instanceof HTMLAnchorElement)) return
+      const url = new URL(anchor.href, window.location.origin)
+      if (!parents.includes(url.origin)) return
+      const area = url.pathname.match(/^\/bolthub\/(home|tasks|calendar|contacts|drive|chat)\/?$/)?.[1]
+      if (!area) return
+      event.preventDefault()
+      event.stopPropagation()
+      send({ type: "bolthub:navigate", area })
+    }
+    document.addEventListener("click", navigate, true)
+    return () => document.removeEventListener("click", navigate, true)
+  }, [slug, meId])
+
   // Warm up the lazily loaded dialogs so the first ⌘K / compose opens instantly.
   useEffect(() => {
     const warm = () => {

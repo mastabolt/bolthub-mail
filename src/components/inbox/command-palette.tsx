@@ -191,7 +191,7 @@ export function CommandPalette() {
       })
     }
     items.push(
-      { id: "page:tasks", label: "Tasks", keywords: "todo", icon: SquareCheckBig, run: () => slug === "bolthub" ? window.location.assign("https://bolthub.net/bolthub/tasks") : router.push(`${base}/tasks`) },
+      { id: "page:tasks", label: "Tasks", keywords: "todo", icon: SquareCheckBig, run: () => { if (slug !== "bolthub") router.push(`${base}/tasks`); else if (window.parent === window) window.location.assign("https://bolthub.net/bolthub/tasks"); else for (const origin of ["https://bolthub.net", "https://www.bolthub.net"]) window.parent.postMessage({ type: "bolthub:navigate", area: "tasks" }, origin) } },
       { id: "page:contacts", label: "Contacts", keywords: "people address book", icon: Contact, run: () => router.push(`${base}/contacts`) },
       { id: "page:settings", label: "Settings", keywords: "preferences workspace", icon: Settings, run: () => router.push(`${base}/settings`) }
     )

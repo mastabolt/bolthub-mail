@@ -21,7 +21,6 @@ const apiCsp = [
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), browsing-topics=()" },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
@@ -43,7 +42,10 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      // Keep every route except the explicitly integrated workspace and ticket exchange unframeable.
+      { source: "/((?!w/bolthub(?:/|$)|api/bolthub/sso/consume$).*)", headers: [{ key: "X-Frame-Options", value: "DENY" }] },
       { source: "/api/:path*", headers: [{ key: "Content-Security-Policy", value: apiCsp }] },
+      { source: "/api/bolthub/sso/consume", headers: [{ key: "Content-Security-Policy", value: apiCsp.replace("frame-ancestors 'none'", "frame-ancestors https://bolthub.net https://www.bolthub.net") }] },
       // Downloaded attachments / inline previews: never run scripts in our origin.
       {
         source: "/api/w/:slug/attachments/:id",

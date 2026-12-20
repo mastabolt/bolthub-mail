@@ -27,7 +27,7 @@ function isHttpsDeployment() {
  * lets them load their chunks). Email bodies render in sandboxed iframes
  * without script execution; remote images there are governed by the sanitizer.
  */
-function contentSecurityPolicy(nonce: string, boltHubMail: boolean) {
+function contentSecurityPolicy(nonce: string, boltHubMail: boolean, embedded: boolean) {
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""} https://js.stripe.com`,
@@ -37,7 +37,7 @@ function contentSecurityPolicy(nonce: string, boltHubMail: boolean) {
     "media-src 'self' blob: data:",
     `connect-src 'self'${isDev ? " ws: wss:" : ""} https://api.stripe.com${boltHubMail ? " https://auth.bolthub.net" : ""}`,
     "frame-src 'self' blob: https://js.stripe.com https://checkout.stripe.com",
-    "frame-ancestors 'none'",
+    embedded ? "frame-ancestors https://bolthub.net https://www.bolthub.net" : "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self' https://checkout.stripe.com https://billing.stripe.com https://accounts.google.com https://login.microsoftonline.com",
@@ -59,13 +59,16 @@ export function proxy(req: NextRequest) {
   }
 
   const nonce = btoa(crypto.randomUUID())
-  const csp = contentSecurityPolicy(nonce, pathname.startsWith("/w/bolthub/"))
+  const boltHubMail = pathname === "/w/bolthub" || pathname.startsWith("/w/bolthub/")
+  const embedded = boltHubMail && (process.env.BOLTHUB_DISPATCH_SSO_SECRET?.trim().length ?? 0) >= 32
+  const csp = contentSecurityPolicy(nonce, boltHubMail, embedded)
   const requestHeaders = new Headers(req.headers)
   requestHeaders.set("x-nonce", nonce)
   requestHeaders.set("Content-Security-Policy", csp)
 
   const res = NextResponse.next({ request: { headers: requestHeaders } })
   res.headers.set("Content-Security-Policy", csp)
+  if (!embedded) res.headers.set("X-Frame-Options", "DENY")
   const isDocument = req.headers.get("sec-fetch-dest") === "document"
   if (token && isDocument) {
     const secure = isHttpsDeployment() || req.nextUrl.protocol === "https:"

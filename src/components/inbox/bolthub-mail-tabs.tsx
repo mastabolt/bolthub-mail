@@ -10,7 +10,7 @@ type Tab = { id: string; title: string; href: string; attachment?: AttachmentInf
 export function openBoltHubAttachment(a: AttachmentInfo) {
   if (!window.location.pathname.startsWith(base + "/")) return false
   const url = new URL(a.url, window.location.origin)
-  if (url.origin !== window.location.origin || !url.pathname.startsWith("/api/")) return false
+  if (url.origin !== window.location.origin || !/^\/api\/w\/bolthub\/attachments\/[a-f0-9-]{36}$/i.test(url.pathname)) return false
   window.dispatchEvent(new CustomEvent("bolthub:attachment", { detail: a }))
   return true
 }
@@ -68,10 +68,28 @@ function AttachmentTab({ attachment: a }: { attachment: AttachmentInfo }) {
   const image = /^image\/(png|jpe?g|gif|webp|avif|bmp)$/.test(a.contentType)
   const pdf = a.contentType === "application/pdf"
   const inlineUrl = a.url + (a.url.includes("?") ? "&" : "?") + "inline=1"
+  const [pdfUrl, setPdfUrl] = useState("")
+  const [pdfError, setPdfError] = useState(false)
+  useEffect(() => {
+    if (!pdf) return
+    const controller = new AbortController()
+    let objectUrl = ""
+    setPdfUrl(""); setPdfError(false)
+    fetch(inlineUrl, { credentials: "same-origin", signal: controller.signal })
+      .then(async response => {
+        if (!response.ok || response.headers.get("content-type")?.split(";")[0] !== "application/pdf") throw new Error("Preview unavailable")
+        if (Number(response.headers.get("content-length")) > 30 * 1024 * 1024) throw new Error("File too large")
+        const blob = await response.blob()
+        if (controller.signal.aborted) return
+        if (blob.size > 30 * 1024 * 1024) throw new Error("File too large")
+        objectUrl = URL.createObjectURL(blob); setPdfUrl(objectUrl)
+      }).catch(() => { if (!controller.signal.aborted) setPdfError(true) })
+    return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
+  }, [inlineUrl, pdf])
   return <section className="flex min-h-0 flex-1 flex-col overflow-hidden">
     <div className="flex items-center gap-3 border-b px-4 py-3 text-sm"><strong className="min-w-0 flex-1 truncate">{a.filename}</strong><a className="flex items-center gap-1 hover:underline" href={a.url} download={a.filename}><Download className="size-4"/>Download</a>{(image || pdf) && <a className="flex items-center gap-1 hover:underline" href={inlineUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="size-4"/>Open separately</a>}</div>
     <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-muted/30 p-4">
-      {image ? <img src={inlineUrl} alt={a.filename} className="max-h-full max-w-full object-contain"/> : pdf ? <iframe title={a.filename} src={inlineUrl} sandbox="" className="h-full w-full border-0"/> : <p className="text-sm text-muted-foreground">Download this file to open it.</p>}
+      {image ? <img src={inlineUrl} alt={a.filename} className="max-h-full max-w-full object-contain"/> : pdf ? (pdfUrl ? <iframe title={a.filename} src={pdfUrl} sandbox="" className="h-full w-full border-0"/> : <p className="text-sm text-muted-foreground">{pdfError ? "Preview unavailable. Download the PDF or open it separately." : "Loading PDF…"}</p>) : <p className="text-sm text-muted-foreground">Download this file to open it.</p>}
     </div>
   </section>
 }

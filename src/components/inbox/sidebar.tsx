@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useParams } from "next/navigation"
-import { useMemo } from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
   AtSign,
   CalendarClock,
@@ -178,6 +178,8 @@ function labelTree(labels: LabelSummary[]): LabelNode[] {
 export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; onCollapse?: () => void }) {
   const shortcutLabel = useShortcutLabel()
   const { slug, bootstrap, member, meId } = useInbox()
+  const [embedded, setEmbedded] = useState(false)
+  useEffect(() => { setEmbedded(window.parent !== window) }, [])
   const { can } = useOrg()
   const hint = useShortcutHint()
   const params = useParams<{ box?: string; conversationId?: string }>()
@@ -411,7 +413,7 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
             )
           })}
         </Section>
-        {slug === "bolthub" && (
+        {slug === "bolthub" && !embedded && (
           <Section id="bolthub-services" title="BoltHub">
             <a href="https://bolthub.net/bolthub/home" className="group/nav flex h-8 min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px] text-sidebar-foreground/80 outline-none hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring">
               <Layers className="size-4 shrink-0 text-muted-foreground" />
