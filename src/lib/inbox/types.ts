@@ -69,6 +69,7 @@ export type ChatSummary = {
   name: string
   memberIds: string[]
   isDirect: boolean
+  lastMessageOwn?: boolean | null
   unread: boolean
   lastActivityAt: string
   snippet: string
