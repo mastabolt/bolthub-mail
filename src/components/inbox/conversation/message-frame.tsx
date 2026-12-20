@@ -31,7 +31,7 @@ function buildDocument(html: string, opts: { dark: boolean }) {
   const border = opts.dark ? "#3a3a3a" : "#d9d9d9"
   // The iframe's referrerPolicy doesn't cover srcdoc subresources: set it in the document too
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><base target="_blank"><meta name="color-scheme" content="${opts.dark ? "dark" : "light"}"><style>
-html,body{margin:0;padding:0;background:transparent}
+html,body{margin:0;padding:0;background:transparent}body{display:flow-root;min-height:0}
 body{font:14px/1.55 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:${fg};word-wrap:break-word;overflow-wrap:anywhere;-webkit-text-size-adjust:100%}
 img{max-width:100%;height:auto}
 img[data-blocked-src]{display:inline-block;min-width:16px;min-height:16px;background:repeating-linear-gradient(135deg,${border} 0 1px,transparent 1px 6px);border-radius:3px}
@@ -49,22 +49,36 @@ export function MessageFrame({ html, simple, className, title = "Email message" 
   const dark = simple && resolvedTheme === "dark"
   const ref = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(simple ? 40 : 120)
+  const [frameUrl, setFrameUrl] = useState("")
+  const loadedDoc = useRef<Document | null>(null)
   const [hasQuote, setHasQuote] = useState(false)
   const [showQuote, setShowQuote] = useState(false)
   const hidden = useRef<HTMLElement[]>([])
   const observer = useRef<ResizeObserver | null>(null)
   const srcDoc = useMemo(() => buildDocument(html, { dark }), [html, dark])
+  useEffect(() => {
+    const content = srcDoc.replace('<base target="_blank">', '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'none\'; style-src \'unsafe-inline\'; img-src \'self\' data: https:; base-uri \'self\'; form-action \'none\'"><base href="' + window.location.origin + '/" target="_blank">')
+    const url = URL.createObjectURL(new Blob([content], { type: "text/html" }))
+    loadedDoc.current = null
+    setFrameUrl(url)
+    setHeight(simple ? 40 : 120)
+    return () => URL.revokeObjectURL(url)
+  }, [srcDoc, simple])
 
   const measure = useCallback(() => {
     const doc = ref.current?.contentDocument
     if (!doc?.body) return
-    const h = Math.max(doc.body.scrollHeight, doc.documentElement.scrollHeight)
-    setHeight((prev) => (Math.abs(prev - h) > 1 ? h : prev))
+    const intrinsic = Math.ceil(doc.body.getBoundingClientRect().height)
+    const scroll = doc.body.scrollHeight
+    const h = Math.max(24, intrinsic, scroll > (ref.current?.clientHeight ?? 0) ? scroll : 0) + 2
+    setHeight((prev) => (Math.abs(prev - h) > 2 ? h : prev))
   }, [])
 
   const onLoad = useCallback(() => {
     const doc = ref.current?.contentDocument
-    if (!doc?.body) return
+    if (!doc?.body || doc.URL !== frameUrl || doc.readyState === "loading") return
+    if (loadedDoc.current === doc) { measure(); return }
+    loadedDoc.current = doc
     // Collapse the first quoted section (and everything after an Outlook reply header).
     hidden.current = []
     const quote = doc.querySelector<HTMLElement>(QUOTE_SELECTORS.join(","))
@@ -95,9 +109,15 @@ export function MessageFrame({ html, simple, className, title = "Email message" 
     observer.current = new ResizeObserver(() => measure())
     observer.current.observe(doc.body)
     for (const img of doc.images) img.addEventListener("load", measure, { once: true })
-  }, [measure])
+  }, [measure, frameUrl])
 
-  useEffect(() => () => observer.current?.disconnect(), [])
+  useEffect(() => {
+    if (!frameUrl) return
+    onLoad()
+    const retry = window.setInterval(onLoad, 250)
+    const timeout = window.setTimeout(() => window.clearInterval(retry), 5000)
+    return () => { window.clearInterval(retry); window.clearTimeout(timeout); observer.current?.disconnect() }
+  }, [frameUrl, onLoad])
 
   const toggleQuote = () => {
     const next = !showQuote
@@ -111,10 +131,9 @@ export function MessageFrame({ html, simple, className, title = "Email message" 
       <iframe
         ref={ref}
         title={title}
-        srcDoc={srcDoc}
+        src={frameUrl || undefined}
         sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin"
         referrerPolicy="no-referrer"
-        loading="lazy"
         onLoad={onLoad}
         style={{ height }}
         className="block w-full border-0 bg-transparent"
