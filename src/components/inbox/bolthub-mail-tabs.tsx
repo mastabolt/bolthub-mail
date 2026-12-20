@@ -1,0 +1,77 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { Download, ExternalLink, X } from "lucide-react"
+import type { AttachmentInfo } from "@/lib/inbox/types"
+
+const base = "/w/bolthub"
+type Tab = { id: string; title: string; href: string; attachment?: AttachmentInfo }
+export function openBoltHubAttachment(a: AttachmentInfo) {
+  if (!window.location.pathname.startsWith(base + "/")) return false
+  const url = new URL(a.url, window.location.origin)
+  if (url.origin !== window.location.origin || !url.pathname.startsWith("/api/")) return false
+  window.dispatchEvent(new CustomEvent("bolthub:attachment", { detail: a }))
+  return true
+}
+
+export function BoltHubMailTabs({ children }: { children: React.ReactNode }) {
+  const router = useRouter()
+  const path = usePathname()
+  const query = useSearchParams().toString()
+  const href = path + (query ? "?" + query : "")
+  const search = path.startsWith(base + "/search") ? new URLSearchParams(query).get("q") || "" : ""
+  const searchId = search ? "search:" + search : ""
+  const [tabs, setTabs] = useState<Tab[]>([])
+  const [mailHref, setMailHref] = useState(base + "/inbox")
+  const [attachmentId, setAttachmentId] = useState("")
+  useEffect(() => {
+    setAttachmentId("")
+    if (searchId) {
+      setTabs(prev => [...prev.filter(t => t.id !== searchId), { id: searchId, title: search, href }].slice(-12))
+    } else if (!path.startsWith(base + "/search")) {
+      setMailHref(href)
+    }
+  }, [href, path, search, searchId])
+  useEffect(() => {
+    function open(e: Event) {
+      const a = (e as CustomEvent<AttachmentInfo>).detail
+      if (!a?.id || !a.url) return
+      const id = "attachment:" + a.id
+      setTabs(old => [...old.filter(t => t.id !== id), { id, title: a.filename, href: "", attachment: a }].slice(-12))
+      setAttachmentId(id)
+    }
+    window.addEventListener("bolthub:attachment", open)
+    return () => window.removeEventListener("bolthub:attachment", open)
+  }, [])
+  const active = tabs.find(t => t.id === attachmentId)?.attachment
+  const goMail = () => { setAttachmentId(""); if (searchId) router.push(mailHref) }
+  function close(t: Tab) {
+    setTabs(old => old.filter(x => x.id !== t.id))
+    if (t.id === attachmentId) setAttachmentId("")
+    if (t.id === searchId && !attachmentId) router.push(mailHref)
+  }
+  return <>
+    {tabs.length > 0 && <div className="flex shrink-0 items-center overflow-x-auto border-b bg-background text-xs">
+      <button type="button" onClick={goMail} className={`shrink-0 border-b-2 px-4 py-2.5 ${!searchId && !active ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground"}`}>Mail</button>
+      {tabs.map(t => <div key={t.id} className={`flex max-w-56 shrink-0 items-center border-b-2 ${(attachmentId || searchId) === t.id ? "border-primary font-medium" : "border-transparent text-muted-foreground"}`}>
+        <button type="button" className="max-w-44 truncate px-3 py-2.5" title={t.title} onClick={() => {if(t.attachment) setAttachmentId(t.id); else {setAttachmentId(""); router.push(t.href)}}}>{t.attachment ? "" : "Search: "}{t.title}</button>
+        <button type="button" className="mr-2 rounded p-1 hover:bg-muted" aria-label={"Close " + t.title} onClick={() => close(t)}><X className="size-3.5"/></button>
+      </div>)}
+    </div>}
+    <div className={active ? "hidden" : "flex min-h-0 flex-1 flex-col overflow-hidden"}>{children}</div>
+    {active && <AttachmentTab key={active.id} attachment={active}/>}
+  </>
+}
+
+function AttachmentTab({ attachment: a }: { attachment: AttachmentInfo }) {
+  const image = /^image\/(png|jpe?g|gif|webp|avif|bmp)$/.test(a.contentType)
+  const pdf = a.contentType === "application/pdf"
+  const inlineUrl = a.url + (a.url.includes("?") ? "&" : "?") + "inline=1"
+  return <section className="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <div className="flex items-center gap-3 border-b px-4 py-3 text-sm"><strong className="min-w-0 flex-1 truncate">{a.filename}</strong><a className="flex items-center gap-1 hover:underline" href={a.url} download={a.filename}><Download className="size-4"/>Download</a>{(image || pdf) && <a className="flex items-center gap-1 hover:underline" href={inlineUrl} target="_blank" rel="noopener noreferrer"><ExternalLink className="size-4"/>Open separately</a>}</div>
+    <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-muted/30 p-4">
+      {image ? <img src={inlineUrl} alt={a.filename} className="max-h-full max-w-full object-contain"/> : pdf ? <iframe title={a.filename} src={inlineUrl} sandbox="" className="h-full w-full border-0"/> : <p className="text-sm text-muted-foreground">Download this file to open it.</p>}
+    </div>
+  </section>
+}
