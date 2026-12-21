@@ -75,9 +75,9 @@ export function ConversationComposer({
     if (composingTimer.current) clearTimeout(composingTimer.current)
   }, [])
 
-  const openEmail = (mode: ReplyMode) => {
+  const openEmail = (mode: ReplyMode, resume?: DraftInfo) => {
     if (!canReply) return
-    const draft = mode === "reply" ? myDraft : undefined
+    const draft = resume ?? thread.drafts.find((d) => d.authorId === meId && d.mode === mode) ?? thread.drafts.find((d) => d.isShared && d.mode === mode)
     setEmail((prev) => ({ mode: draft?.mode === "new" ? "reply" : ((draft?.mode as ReplyMode) ?? mode), key: (prev?.key ?? 0) + 1, draft }))
   }
 
@@ -231,14 +231,15 @@ export function ConversationComposer({
         <div className="flex shrink-0 items-center gap-1 border-t bg-card px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]">
           {canReply && (
             <Button variant="ghost" className="h-11 flex-1 flex-col gap-0.5 px-1 text-[11px]" onClick={() => openEmail("reply")}>
-              {myDraft ? <FilePen className="size-5 text-red-500" /> : <Reply className="size-5" />}
-              {myDraft ? "Draft" : "Reply"}
+              <Reply className="size-5" />
+              Reply
             </Button>
           )}
           <Button variant="ghost" className="h-11 flex-1 flex-col gap-0.5 px-1 text-[11px]" onClick={onOpenComments}>
             <MessageSquare className="size-5" />
             Comment{thread.comments.filter(c => !c.deletedAt).length > 0 ? ` (${thread.comments.filter(c => !c.deletedAt).length})` : ""}
           </Button>
+          {myDraft && myDraft.mode !== "reply" && canReply && <Button variant="ghost" className="h-11 flex-1 flex-col gap-0.5 px-1 text-[11px]" onClick={() => openEmail("reply", myDraft)}><FilePen className="size-5 text-red-500" />Draft</Button>}
           {mobileActions}
         </div>
         <Drawer open={!!email} onOpenChange={(o) => !o && setEmail(null)} repositionInputs={false}>
@@ -263,30 +264,16 @@ export function ConversationComposer({
         <div className="min-w-0 flex-1" />
         {canReply && (
           <div className="flex shrink-0 items-center gap-1 pb-1">
-            {myDraft ? (
-              <Button variant="outline" size="sm" onClick={() => openEmail("reply")} className="border-red-500/30 text-red-600 hover:text-red-600 dark:text-red-400">
-                <FilePen /> {myDraft.authorId === meId ? "Draft" : `${firstName(member(myDraft.authorId))}'s draft`}
-              </Button>
-            ) : (
-              <Button variant="outline" size="sm" onClick={() => openEmail("reply")}>
-                <Reply /> Reply {hint("reply") && <Kbd className="ml-0.5 max-lg:hidden">{hint("reply")}</Kbd>}
+            <Button variant="outline" size="sm" onClick={() => openEmail("reply")}>
+              <Reply /> Reply {hint("reply") && <Kbd className="ml-0.5 max-lg:hidden">{hint("reply")}</Kbd>}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => openEmail("reply_all")}><ReplyAll /> Reply all</Button>
+            <Button variant="ghost" size="sm" onClick={() => openEmail("forward")}><Forward /> Forward</Button>
+            {myDraft && (
+              <Button variant="outline" size="sm" onClick={() => openEmail("reply", myDraft)} className="border-red-500/30 text-red-600 hover:text-red-600 dark:text-red-400">
+                <FilePen /> {myDraft.authorId === meId ? "Resume draft" : `${firstName(member(myDraft.authorId))}'s draft`}
               </Button>
             )}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="icon-sm" aria-label="More reply options">
-                  <ChevronDown />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" side="top">
-                <DropdownMenuItem onSelect={() => openEmail("reply_all")}>
-                  <ReplyAll /> Reply all <span className="ml-auto text-xs text-muted-foreground">{hint("replyAll")}</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openEmail("forward")}>
-                  <Forward /> Forward <span className="ml-auto text-xs text-muted-foreground">{hint("forward")}</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
           </div>
         )}
       </div>
