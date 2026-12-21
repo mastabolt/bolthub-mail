@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
 import { AiSummary } from "@/components/ai/ai-summary"
+import { useOrg } from "@/components/app/org-provider"
 import { ApiClientError } from "@/lib/api-client"
 import { firstName } from "@/lib/inbox/format"
 import { keysFor, type ShortcutAction } from "@/lib/inbox/shortcuts"
@@ -77,6 +78,7 @@ function TypingIndicator({ conversationId }: { conversationId: string }) {
 
 export function ConversationView({ id, box }: { id: string; box: string }) {
   const { slug, shortcutsEnabled, shortcutScheme } = useInbox()
+  const { can } = useOrg()
   const router = useRouter()
   const { find, run } = useConversationActions()
   const { data: thread, error, isPending } = useThread(slug, id)
@@ -128,6 +130,10 @@ export function ConversationView({ id, box }: { id: string; box: string }) {
   }, [title])
 
   const writable = !!conv && conv.level !== "read" && conv.kind === "email"
+  const canTrash = writable && can("conversations.delete") && !conv?.isTrash
+  // Delete always moves the open email to Trash, even when optional shortcuts are off.
+  // Never restore or permanently delete a conversation with this key.
+  useHotkeys([{ keys: "Delete", when: () => canTrash && !document.querySelector('[role="dialog"][data-state="open"],[role="alertdialog"][data-state="open"]'), handler: e => { if (!e.repeat && !e.shiftKey) cmd?.toggleTrash() } }], !!conv)
   const k = (action: ShortcutAction) => keysFor(shortcutScheme, action)
   useHotkeys(
     [
@@ -142,7 +148,7 @@ export function ConversationView({ id, box }: { id: string; box: string }) {
       { keys: k("mute"), handler: () => cmd?.toggleMute() },
       { keys: k("markRead"), handler: () => cmd?.markRead() },
       { keys: k("markUnread"), handler: () => cmd?.markUnread() },
-      { keys: k("trash"), when: () => writable, handler: () => cmd?.toggleTrash() },
+      { keys: k("trash").filter(key => key !== "Delete"), when: () => writable && can("conversations.delete"), handler: () => cmd?.toggleTrash() },
       { keys: k("spam"), when: () => writable, handler: () => cmd?.toggleSpam() },
       { keys: k("reply"), when: () => writable, handler: () => inboxUI.openComposer(id, "reply") },
       { keys: k("replyAll"), when: () => writable, handler: () => inboxUI.openComposer(id, "reply_all") },
