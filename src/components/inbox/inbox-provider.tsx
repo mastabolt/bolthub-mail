@@ -1,6 +1,8 @@
 "use client"
 
-import { createContext, useContext, useMemo } from "react"
+import { createContext, useContext, useEffect, useMemo } from "react"
+import { usePathname } from "next/navigation"
+import { useInboxUI } from "@/hooks/inbox/store"
 import { useQuery } from "@tanstack/react-query"
 import { api } from "@/lib/api-client"
 import { useOrg } from "@/components/app/org-provider"
@@ -34,6 +36,14 @@ const Ctx = createContext<InboxContextValue | null>(null)
 
 export function InboxProvider({ slug, initialBootstrap, children }: { slug: string; initialBootstrap: Bootstrap; children: React.ReactNode }) {
   const { user } = useOrg()
+  const pathname = usePathname()
+  const composeOpen = useInboxUI((state) => state.compose.open)
+  useEffect(() => {
+    if (window.parent === window) return
+    const conversationOpen = /\/w\/[^/]+\/[^/]+\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/?$/i.test(pathname ?? "")
+    window.parent.postMessage({ type: "bolthub:mail-detail", detail: conversationOpen || composeOpen }, "https://bolthub.net")
+    return () => { window.parent.postMessage({ type: "bolthub:mail-detail", detail: false }, "https://bolthub.net") }
+  }, [pathname, composeOpen])
   const { data } = useQuery({
     queryKey: inboxKeys.bootstrap(slug),
     queryFn: () => api.get<Bootstrap>(`/api/w/${slug}/bootstrap`),
