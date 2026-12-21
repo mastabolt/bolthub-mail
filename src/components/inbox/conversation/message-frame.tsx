@@ -51,6 +51,7 @@ export function MessageFrame({ html, simple, className, title = "Email message" 
   const [height, setHeight] = useState(simple ? 40 : 120)
   const [frameUrl, setFrameUrl] = useState("")
   const loadedDoc = useRef<Document | null>(null)
+  const detachDelete = useRef<(() => void) | null>(null)
   const [hasQuote, setHasQuote] = useState(false)
   const [showQuote, setShowQuote] = useState(false)
   const hidden = useRef<HTMLElement[]>([])
@@ -79,6 +80,18 @@ export function MessageFrame({ html, simple, className, title = "Email message" 
     if (!doc?.body || doc.URL !== frameUrl || doc.readyState === "loading") return
     if (loadedDoc.current === doc) { measure(); return }
     loadedDoc.current = doc
+    detachDelete.current?.()
+    // Keyboard events inside the sandboxed email document do not bubble to the inbox.
+    // Forward only a real, unmodified Delete press, without enabling email scripts.
+    const forwardDelete = (e: KeyboardEvent) => {
+      if (!e.isTrusted || e.key !== "Delete" || e.repeat || e.isComposing || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+      const target = e.target as HTMLElement | null
+      if (target?.isContentEditable || target?.closest?.("input, textarea, select, [contenteditable]")) return
+      e.preventDefault()
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", code: "Delete", cancelable: true }))
+    }
+    doc.addEventListener("keydown", forwardDelete)
+    detachDelete.current = () => doc.removeEventListener("keydown", forwardDelete)
     // Collapse the first quoted section (and everything after an Outlook reply header).
     hidden.current = []
     const quote = doc.querySelector<HTMLElement>(QUOTE_SELECTORS.join(","))
@@ -116,7 +129,7 @@ export function MessageFrame({ html, simple, className, title = "Email message" 
     onLoad()
     const retry = window.setInterval(onLoad, 250)
     const timeout = window.setTimeout(() => window.clearInterval(retry), 5000)
-    return () => { window.clearInterval(retry); window.clearTimeout(timeout); observer.current?.disconnect() }
+    return () => { window.clearInterval(retry); window.clearTimeout(timeout); observer.current?.disconnect(); detachDelete.current?.(); detachDelete.current = null; loadedDoc.current = null }
   }, [frameUrl, onLoad])
 
   const toggleQuote = () => {
