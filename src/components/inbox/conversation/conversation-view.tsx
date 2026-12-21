@@ -1,9 +1,8 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "next/navigation"
-import { ArrowLeft, CircleCheck, Ellipsis, Lock, RotateCcw, UserPlus, X } from "lucide-react"
+import { ArrowLeft, CircleCheck, Ellipsis, Lock, RotateCcw, UserPlus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -13,15 +12,13 @@ import { firstName } from "@/lib/inbox/format"
 import { keysFor, type ShortcutAction } from "@/lib/inbox/shortcuts"
 import type { ComposingKind, ConversationDetail } from "@/lib/inbox/types"
 import { cn } from "@/lib/utils"
-import { inboxKeys, type ListData, useThread } from "@/hooks/inbox/queries"
+import { useThread } from "@/hooks/inbox/queries"
 import { inboxUI } from "@/hooks/inbox/store"
 import { useConversationActions } from "@/hooks/inbox/use-conversation-actions"
 import { useHotkeys } from "@/hooks/inbox/use-hotkeys"
 import { usePersistentState } from "@/hooks/inbox/use-persistent-state"
 import { usePresenceHeartbeat, useViewers } from "@/hooks/inbox/use-realtime"
 import { useMediaQuery } from "@/hooks/inbox/use-media-query"
-import { CommentBox } from "../composer/comment-box"
-import { CommentItem } from "./comment-item"
 import { ConversationComposer } from "../composer/conversation-composer"
 import { useInbox } from "../inbox-provider"
 import { ChatHeader } from "./chat-header"
@@ -83,30 +80,10 @@ export function ConversationView({ id, box }: { id: string; box: string }) {
   const placeholder = find(id)
   const conv: ConversationDetail | undefined = thread?.conversation
   const [composing, setComposing] = useState<ComposingKind>(null)
-  const [commentsOpen, setCommentsOpen] = useState(false)
-  const qc = useQueryClient()
-  const commentCount = thread?.comments.filter(c => !c.deletedAt).length
-  useEffect(() => {
-    if (commentCount === undefined) return
-    qc.setQueriesData<ListData>({ queryKey: inboxKeys.lists(slug) }, data => data && ({ ...data, pages: data.pages.map(page => ({ ...page, items: page.items.map(item => item.id === id && item.commentCount !== commentCount ? { ...item, commentCount } : item) })) }))
-  }, [qc, slug, id, commentCount])
   const [detailsOpen, setDetailsOpen] = usePersistentState("dispatch:details:open", false)
   const cmd = useConversationCommands(conv, box)
   const [highlight] = useState(() => (typeof window !== "undefined" && window.location.hash.startsWith("#comment-") ? window.location.hash.slice(9) : null))
   const wide = useMediaQuery("(min-width: 1280px)")
-  useEffect(() => { if (highlight) { setCommentsOpen(true); setDetailsOpen(false) } }, [highlight, setDetailsOpen])
-  const commentScrollRef = useRef<HTMLDivElement>(null)
-  const commentTypingTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(() => () => { if (commentTypingTimer.current) clearTimeout(commentTypingTimer.current) }, [])
-  useEffect(() => {
-    if (!commentsOpen) return
-    const raf = requestAnimationFrame(() => {
-      const target = highlight ? document.getElementById(`comment-${highlight}`) : null
-      if (target) target.scrollIntoView({ block: "nearest" })
-      else if (commentScrollRef.current) commentScrollRef.current.scrollTop = commentScrollRef.current.scrollHeight
-    })
-    return () => cancelAnimationFrame(raf)
-  }, [commentsOpen, commentCount, highlight, id, wide])
 
   usePresenceHeartbeat(slug, conv ? id : null, composing)
 
@@ -193,18 +170,7 @@ export function ConversationView({ id, box }: { id: string; box: string }) {
   }
 
   const isChat = conv.kind === "chat"
-  const toggleDetails = () => { if (!detailsOpen) setCommentsOpen(false); setDetailsOpen(!detailsOpen) }
-  const openComments = () => { setDetailsOpen(false); setCommentsOpen(true) }
-  const commentsPanel = !isChat && (
-    <section className="flex h-full min-h-0 flex-col bg-card" aria-label="Internal comments">
-      <header className="flex shrink-0 items-center justify-between border-b px-4 py-3"><div><h2 className="text-sm font-semibold">Comments ({commentCount ?? 0})</h2><p className="text-[11px] text-muted-foreground">Only teammates can see these</p></div><Button variant="ghost" size="icon-sm" onClick={() => setCommentsOpen(false)} aria-label="Close comments"><X /></Button></header>
-      <div ref={commentScrollRef} className="scrollbar-thin min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3" aria-live="polite">
-        {!commentCount && <p className="px-2 py-3 text-xs text-muted-foreground">No comments yet.</p>}
-        {thread.comments.filter(c => !c.deletedAt).map(c => <CommentItem key={c.id} comment={c} conversationId={conv.id} highlighted={highlight === c.id} />)}
-      </div>
-      <div className="shrink-0 border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]" data-comment-box><CommentBox key={conv.id} conversationId={conv.id} variant="sheet" placeholder="Comment or @mention…" onActivity={() => { setComposing("comment"); if (commentTypingTimer.current) clearTimeout(commentTypingTimer.current); commentTypingTimer.current = setTimeout(() => setComposing(null), 8000) }} /></div>
-    </section>
-  )
+  const toggleDetails = () => setDetailsOpen(!detailsOpen)
 
   const mobileActions = writable ? (
     <>
@@ -216,7 +182,7 @@ export function ConversationView({ id, box }: { id: string; box: string }) {
         <UserPlus className="size-5" />
         Assign
       </Button>
-      <Button variant="ghost" className="h-11 flex-1 flex-col gap-0.5 px-1 text-[11px]" onClick={() => { setCommentsOpen(false); setDetailsOpen(true) }}>
+      <Button variant="ghost" className="h-11 flex-1 flex-col gap-0.5 px-1 text-[11px]" onClick={() => setDetailsOpen(true)}>
         <Ellipsis className="size-5" />
         Details
       </Button>
@@ -226,7 +192,7 @@ export function ConversationView({ id, box }: { id: string; box: string }) {
   return (
     <div className="flex h-full min-h-0">
       <div className="flex min-w-0 flex-1 flex-col">
-        {isChat ? <ChatHeader conv={conv} onToggleDetails={toggleDetails} /> : <ConversationHeader conv={conv} cmd={cmd} detailsOpen={detailsOpen} onToggleDetails={toggleDetails} commentsOpen={commentsOpen} commentCount={commentCount ?? 0} onToggleComments={() => commentsOpen ? setCommentsOpen(false) : openComments()} />}
+        {isChat ? <ChatHeader conv={conv} onToggleDetails={toggleDetails} /> : <ConversationHeader conv={conv} cmd={cmd} detailsOpen={detailsOpen} onToggleDetails={toggleDetails} />}
         <div className={cn("scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain print:overflow-visible", isChat ? "bg-card" : "bg-background")}>
           <div className={cn("mx-auto w-full px-3 py-4 md:px-6 md:py-6", isChat ? "max-w-4xl" : "max-w-3xl")}>
             {!isChat && conv.messageCount > 0 && <AiSummary slug={slug} conversationId={conv.id} className="mb-3" />}
@@ -241,13 +207,10 @@ export function ConversationView({ id, box }: { id: string; box: string }) {
             onComposing={setComposing}
             onSentAndClosed={() => router.replace(cmd.nextHref())}
             mobileActions={mobileActions}
-            onOpenComments={openComments}
           />
         </div>
       </div>
 
-      {!isChat && commentsOpen && wide && <aside className="w-80 shrink-0 border-l print:hidden">{commentsPanel}</aside>}
-      {!isChat && <Sheet open={commentsOpen && !wide} onOpenChange={setCommentsOpen}><SheetContent side="right" className="w-[92vw] max-w-sm gap-0 p-0" showCloseButton={false}><SheetTitle className="sr-only">Internal comments</SheetTitle><SheetDescription className="sr-only">Comment on this conversation</SheetDescription>{commentsPanel}</SheetContent></Sheet>}
       {detailsOpen && wide && (
         <aside className="w-80 shrink-0 border-l print:hidden" aria-label="Conversation details">
           <DetailsPanel thread={thread} onClose={() => setDetailsOpen(false)} />

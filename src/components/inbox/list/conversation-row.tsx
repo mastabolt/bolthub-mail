@@ -8,7 +8,6 @@ import { UserAvatar } from "@/components/app/user-avatar"
 import { listTime, memberName, participantName, shortName, untilLabel } from "@/lib/inbox/format"
 import type { ConversationListItem } from "@/lib/inbox/types"
 import { cn } from "@/lib/utils"
-import { inboxUI } from "@/hooks/inbox/store"
 import { useNow } from "@/hooks/inbox/use-now"
 import { useInbox } from "../inbox-provider"
 
@@ -227,8 +226,8 @@ export const ConversationRow = memo(function ConversationRow({
               {item.starred && <Star className="size-3 fill-amber-400 text-amber-400" aria-label="Starred" />}
               {item.hasAttachments && <Paperclip className="size-3" aria-label="Has attachments" />}
               {item.commentCount > 0 && !isChat && (
-                <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-brand" title={`${item.commentCount} internal comments`} aria-label={`${item.commentCount} comments`} onClick={() => { if (!selectionMode) inboxUI.openComposer(item.id, "comment") }}>
-                  <MessageSquare className="size-4" />
+                <span className="flex items-center gap-0.5 text-[11px]" aria-label={`${item.commentCount} comments`}>
+                  <MessageSquare className="size-3" />
                   {item.commentCount}
                 </span>
               )}

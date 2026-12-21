@@ -57,7 +57,6 @@ function useThreadCache(conversationId: string) {
     },
     invalidate() {
       void qc.invalidateQueries({ queryKey: key })
-      void qc.invalidateQueries({ queryKey: inboxKeys.lists(slug) })
     },
   }
 }

@@ -13,7 +13,6 @@ import {
   Flag,
   GitMerge,
   Mail,
-  MessageSquare,
   PanelRight,
   Pin,
   PinOff,
@@ -140,7 +139,7 @@ function Hint({ action }: { action: ShortcutAction }) {
   return hint ? <DropdownMenuShortcut>{hint}</DropdownMenuShortcut> : null
 }
 
-export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails, commentsOpen, commentCount, onToggleComments }: { conv: ConversationDetail; cmd: ConversationCommands; detailsOpen: boolean; onToggleDetails: () => void; commentsOpen: boolean; commentCount: number; onToggleComments: () => void }) {
+export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails }: { conv: ConversationDetail; cmd: ConversationCommands; detailsOpen: boolean; onToggleDetails: () => void }) {
   const { account, team, label, member, meId, bootstrap } = useInbox()
   const { can } = useOrg()
   const hint = useShortcutHint()
@@ -338,7 +337,6 @@ export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails, co
               )}
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button variant="ghost" size="sm" className={cn("gap-1 max-md:hidden", (commentsOpen || commentCount > 0) && "text-brand")} aria-expanded={commentsOpen} onClick={onToggleComments}><MessageSquare className="size-4" />{commentCount > 0 ? commentCount : "Comments"}</Button>
           <HeaderButton label={detailsOpen ? "Hide details" : "Show details"} onClick={onToggleDetails} active={detailsOpen} className="max-md:hidden">
             <PanelRight />
           </HeaderButton>
