@@ -47,11 +47,11 @@ export function Thread({ thread, highlightId }: { thread: ConversationThread; hi
   const entries = useMemo<Entry[]>(() => {
     const list: Entry[] = [
       ...thread.messages.map((m) => ({ kind: "message" as const, at: new Date(m.date).getTime(), item: m })),
-      ...thread.comments.map((c) => ({ kind: "comment" as const, at: new Date(c.createdAt).getTime(), item: c })),
+      ...(isChat ? thread.comments : []).map((c) => ({ kind: "comment" as const, at: new Date(c.createdAt).getTime(), item: c })),
       ...thread.events.filter((e) => !HIDDEN_EVENTS.has(e.type)).map((e) => ({ kind: "event" as const, at: new Date(e.createdAt).getTime(), item: e })),
     ]
     return list.sort((a, b) => a.at - b.at)
-  }, [thread.messages, thread.comments, thread.events])
+  }, [thread.messages, thread.comments, thread.events, isChat])
 
   // Day separators and chat grouping (consecutive messages by the same author within 5 minutes).
   const rows = useMemo(() => {

@@ -17,7 +17,6 @@ import { useViewers } from "@/hooks/inbox/use-realtime"
 import { firstName } from "@/lib/inbox/format"
 import { replyDefaults } from "@/lib/inbox/reply"
 import type { ComposingKind, ConversationThread, DraftInfo, DraftMode, SendResult } from "@/lib/inbox/types"
-import { cn } from "@/lib/utils"
 import { useInbox } from "../inbox-provider"
 import { useShortcutHint } from "../shortcut-hint"
 import { CommentBox } from "./comment-box"
@@ -40,12 +39,14 @@ export function ConversationComposer({
   onComposing,
   onSentAndClosed,
   mobileActions,
+  onOpenComments,
 }: {
   thread: ConversationThread
   onComposing: (kind: ComposingKind) => void
   onSentAndClosed?: () => void
   /** Extra buttons for the mobile action bar (close, assign, more) */
   mobileActions?: React.ReactNode
+  onOpenComments: () => void
 }) {
   const conv = thread.conversation
   const { bootstrap, meId, ownAddresses, member } = useInbox()
@@ -54,7 +55,6 @@ export function ConversationComposer({
   const [email, setEmail] = useState<{ mode: ReplyMode; key: number; draft?: DraftInfo; messageId?: string; carry?: EmailDraftState } | null>(null)
   /** Latest state of the open email composer (to keep the draft when switching reply mode) */
   const latestDraft = useRef<EmailDraftState | null>(null)
-  const [commentOpen, setCommentOpen] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const canReply = conv.level !== "read" && conv.kind === "email"
 
@@ -77,7 +77,6 @@ export function ConversationComposer({
 
   const openEmail = (mode: ReplyMode) => {
     if (!canReply) return
-    setCommentOpen(false)
     const draft = mode === "reply" ? myDraft : undefined
     setEmail((prev) => ({ mode: draft?.mode === "new" ? "reply" : ((draft?.mode as ReplyMode) ?? mode), key: (prev?.key ?? 0) + 1, draft }))
   }
@@ -90,7 +89,6 @@ export function ConversationComposer({
     setHandledNonce(command.nonce)
     if (command.mode === "comment") {
       setEmail(null)
-      setCommentOpen(true)
       setFocusComment(command.nonce)
     } else if (command.mode !== "new" && canReply) {
       const draft =
@@ -98,7 +96,6 @@ export function ConversationComposer({
         (command.messageId
           ? undefined
           : (thread.drafts.find((d) => d.authorId === meId && d.mode === command.mode) ?? (command.mode === "reply" ? myDraft : undefined)))
-      setCommentOpen(false)
       setEmail({ mode: command.mode, key: command.nonce, draft, messageId: command.messageId })
     }
   }
@@ -107,8 +104,11 @@ export function ConversationComposer({
   }, [command])
   useEffect(() => {
     if (!focusComment) return
+    if (conv.kind !== "chat") onOpenComments()
     const raf = requestAnimationFrame(() => (document.querySelector('[data-comment-box] [contenteditable="true"]') as HTMLElement | null)?.focus())
     return () => cancelAnimationFrame(raf)
+  // The nonce is unique to an explicit comment command.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusComment])
 
   const initial = useMemo<EmailDraftState | null>(() => {
@@ -235,9 +235,9 @@ export function ConversationComposer({
               {myDraft ? "Draft" : "Reply"}
             </Button>
           )}
-          <Button variant="ghost" className="h-11 flex-1 flex-col gap-0.5 px-1 text-[11px]" onClick={() => setCommentOpen(true)}>
+          <Button variant="ghost" className="h-11 flex-1 flex-col gap-0.5 px-1 text-[11px]" onClick={onOpenComments}>
             <MessageSquare className="size-5" />
-            Comment
+            Comment{thread.comments.filter(c => !c.deletedAt).length > 0 ? ` (${thread.comments.filter(c => !c.deletedAt).length})` : ""}
           </Button>
           {mobileActions}
         </div>
@@ -248,15 +248,7 @@ export function ConversationComposer({
             <div className="min-h-0 flex-1">{emailComposer}</div>
           </DrawerContent>
         </Drawer>
-        <Drawer open={commentOpen} onOpenChange={setCommentOpen} repositionInputs={false}>
-          <DrawerContent className="p-0">
-            <DrawerTitle className="px-4 pt-2 text-sm">Internal comment</DrawerTitle>
-            <DrawerDescription className="px-4 text-xs">Only teammates can see comments. @mention to notify.</DrawerDescription>
-            <div className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]" data-comment-box>
-              <CommentBox conversationId={conv.id} variant="sheet" autoFocus onActivity={() => activity("comment")} onSent={() => setCommentOpen(false)} />
-            </div>
-          </DrawerContent>
-        </Drawer>
+
       </>
     )
   }
@@ -268,9 +260,7 @@ export function ConversationComposer({
   return (
     <div className="shrink-0 px-4 pt-1 pb-4 md:px-6">
       <div className="flex items-end gap-2">
-        <div className={cn("min-w-0 flex-1")} data-comment-box>
-          <CommentBox conversationId={conv.id} onActivity={() => activity("comment")} autoFocus={commentOpen} onEscape={() => (document.activeElement as HTMLElement | null)?.blur()} />
-        </div>
+        <div className="min-w-0 flex-1" />
         {canReply && (
           <div className="flex shrink-0 items-center gap-1 pb-1">
             {myDraft ? (
