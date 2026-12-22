@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element -- workspace logos are user-provided URLs/uploads, not optimizable assets */
 
 import Link from "next/link"
+import { useSyncExternalStore } from "react"
 import { useTheme } from "next-themes"
 import { Check, ChevronsUpDown, LogOut, Monitor, Moon, Plus, Settings, Shield, Sun, User } from "lucide-react"
 import {
@@ -30,11 +31,19 @@ export function signOut() {
   form.submit()
 }
 
+// The parent BoltHub shell owns the sign-out action when Mail runs in its iframe.
+// Keep the standalone Mail logout available. The server snapshot hides the action
+// until the browser confirms that Mail is top-level, avoiding a hydration mismatch.
+const subscribeFrame = () => () => {}
+const standaloneSnapshot = () => window.self === window.top
+const serverFrameSnapshot = () => false
+
 /** Avatar dropdown: profile, settings, theme, super admin, sign out. */
 export function UserMenu({ align = "start", compact = false, className }: { align?: "start" | "end"; compact?: boolean; className?: string }) {
   const { user, org, can } = useOrg()
   const { theme, setTheme } = useTheme()
   const base = `/w/${org.slug}`
+  const standalone = useSyncExternalStore(subscribeFrame, standaloneSnapshot, serverFrameSnapshot)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -95,10 +104,14 @@ export function UserMenu({ align = "start", compact = false, className }: { alig
             ))}
           </DropdownMenuSubContent>
         </DropdownMenuSub>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={signOut} variant="destructive">
-          <LogOut /> Sign out
-        </DropdownMenuItem>
+        {standalone && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={signOut} variant="destructive">
+              <LogOut /> Sign out
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   )
