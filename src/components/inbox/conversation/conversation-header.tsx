@@ -243,6 +243,12 @@ export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails, co
             </TeamPicker>
           )}
 
+          {writable && conv.kind === "email" && canDelete && (
+            <HeaderButton label={conv.isTrash ? "Restore from Trash" : "Delete (move to Trash)"} shortcut={!conv.isTrash ? "Delete" : undefined} onClick={cmd.toggleTrash} className="max-md:hidden">
+              {conv.isTrash ? <ArchiveRestore /> : <Trash2 />}
+            </HeaderButton>
+          )}
+
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon-sm" className="max-md:size-10" aria-label="More actions">
