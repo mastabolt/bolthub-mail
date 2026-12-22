@@ -47,12 +47,21 @@ export function useConversationActions() {
   )
 
   const { mutateAsync, isPending } = useMutation<unknown, Error, Vars, Snapshot>({
-    mutationFn: ({ ids, patch }) =>
-      ids.length === 1
-        ? api.patch(`/api/w/${slug}/conversations/${ids[0]}`, patch)
-        : api.post(`/api/w/${slug}/conversations/bulk`, { ids, patch }),
+    mutationFn: async ({ ids, patch }) => {
+      if (ids.length === 1) {
+        const result = await api.patch<{ item: ConversationListItem | null }>(`/api/w/${slug}/conversations/${ids[0]}`, patch)
+        if (patch.trash !== undefined && result.item?.isTrash !== patch.trash) {
+          throw new Error("The server did not confirm the Trash change. Please refresh and try again.")
+        }
+        return result
+      }
+      return api.post(`/api/w/${slug}/conversations/bulk`, { ids, patch })
+    },
     onMutate: async ({ ids, patch }) => {
       await qc.cancelQueries({ queryKey: inboxKeys.lists(slug) })
+      if (patch.trash !== undefined) {
+        await Promise.all(ids.map(id => qc.cancelQueries({ queryKey: inboxKeys.thread(slug, id) })))
+      }
       const lists = qc.getQueriesData<ListData>({ queryKey: inboxKeys.lists(slug) })
       const threads = ids.map((id) => [id, qc.getQueryData<ConversationThread>(inboxKeys.thread(slug, id))] as [string, ConversationThread | undefined])
       const idSet = new Set(ids)
