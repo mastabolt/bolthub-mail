@@ -3,7 +3,7 @@ import { ApiError, json, parseJson, requireApiOrg, route } from "@/server/api"
 import { assertPermission, assertWritable } from "@/server/authz"
 import { assertNotImpersonating, auditAction } from "@/server/workspace/context"
 import { getConnectOptions, listInboxes } from "@/server/workspace/queries/inboxes"
-import { createInbox, permissionFor, requestInboxSync, runConnectionTest, scopeSchema, serverSchema, setInboxPaused } from "@/server/workspace/services/inboxes"
+import { createInbox, getManagedAccount, permissionFor, requestInboxSync, retestAccount, runConnectionTest, scopeSchema, serverSchema, setInboxPaused } from "@/server/workspace/services/inboxes"
 import { isPrivateNetworkBlocked } from "@/server/mail/net-guard"
 import { publish } from "@/server/realtime"
 
@@ -25,6 +25,7 @@ const actionSchema = z.discriminatedUnion("action", [
   connect,
   z.object({ action: z.literal("pause"), scope: scopeSchema, id: z.uuid(), paused: z.boolean() }),
   z.object({ action: z.literal("sync"), scope: scopeSchema, id: z.uuid() }),
+  z.object({ action: z.literal("test"), scope: scopeSchema, id: z.uuid() }),
 ])
 
 export const GET = route<{ slug: string }>(async (req, { params }) => {
@@ -39,8 +40,8 @@ export const GET = route<{ slug: string }>(async (req, { params }) => {
   ])
   return json({
     personal, shared, networkGuard,
-    accounts: [...personalItems.map(a => ({ id: a.id, name: a.name, email: a.email, status: a.status, provider: a.provider, scope: "personal" as const, team: a.team })),
-      ...sharedItems.map(a => ({ id: a.id, name: a.name, email: a.email, status: a.status, provider: a.provider, scope: "shared" as const, team: a.team }))],
+    accounts: [...personalItems.map(a => ({ id: a.id, name: a.name, email: a.email, status: a.status, provider: a.provider, lastSyncedAt: a.lastSyncedAt, hasSyncError: Boolean(a.lastError), diagnostics: a.diagnostics, scope: "personal" as const, team: a.team })),
+      ...sharedItems.map(a => ({ id: a.id, name: a.name, email: a.email, status: a.status, provider: a.provider, lastSyncedAt: a.lastSyncedAt, hasSyncError: Boolean(a.lastError), diagnostics: a.diagnostics, scope: "shared" as const, team: a.team }))],
     teams: options?.teams ?? [],
   }, { headers: { "Cache-Control": "no-store" } })
 })
@@ -82,6 +83,12 @@ export const POST = route<{ slug: string }>(async (req, { params }) => {
       await publish({ orgId: ctx.org.id, type: "account.updated", actorId: ctx.user.id, ...(input.scope === "personal" ? { userIds: [ctx.user.id] } : {}), data: { accountId: account.id } })
     }
     return json({ paused: input.paused })
+  }
+  if (input.action === "test") {
+    const account = await getManagedAccount(ctx, input.id, input.scope)
+    const result = await retestAccount(ctx, account)
+    // Return only checks, never raw provider responses or credentials.
+    return json({ ok: result.imap.ok && result.smtp.ok, imapOk: result.imap.ok, smtpOk: result.smtp.ok })
   }
   const { account } = await requestInboxSync(ctx, input.id, input.scope)
   await auditAction(ctx, "inbox.sync_requested", { type: "account", id: account.id })

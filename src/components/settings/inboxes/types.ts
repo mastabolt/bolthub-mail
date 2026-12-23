@@ -64,6 +64,13 @@ export type InboxListItem = {
   team: TeamOpt | null
   access: { teams: number; users: number }
   conversationCount: number
+  diagnostics: {
+    incomingHost: string | null
+    syncDays: number
+    syncFromDate: Date | null
+    inboundCount: number
+    sentCount: number
+  }
 }
 
 export type InboxDetail = InboxListItem & {
