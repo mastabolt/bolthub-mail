@@ -7,6 +7,7 @@ import { AuthError, computeLock, loadOrgContext, type OrgContext } from "@/serve
 import { hashToken } from "@/server/crypto"
 import { getAppUrl } from "@/server/env"
 import { SESSION_COOKIE, validateSessionToken } from "@/server/auth/session"
+import { isManagedId,validManagedRole,parseManagedPolicy,MANAGED_PROXY } from "@/server/bolthub-managed"
 
 /**
  * Route handler helpers for the JSON API (`/api/...`).
@@ -98,14 +99,14 @@ export type ApiContext = OrgContext & { via: "session" | "api_key"; apiKeyId?: s
  * membership, user status, roles and billing locks still apply.
  */
 async function requireBoltHubOrg(token: string, slug: string): Promise<ApiContext> {
-  if (process.env.BOLTHUB_AUTH_BRIDGE_ENABLED !== "true") {
+  if (process.env.BOLTHUB_AUTH_BRIDGE_ENABLED !== "true" && (process.env.BOLTHUB_DISPATCH_SSO_SECRET?.trim().length||0)<32) {
     throw new ApiError(401, "Invalid API key", "unauthenticated")
   }
   if (token.length > 8192 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) {
     throw new ApiError(401, "Invalid BoltHub identity", "unauthenticated")
   }
 
-  let claims: { active?: unknown; org?: unknown; dispatchUserId?: unknown; exp?: unknown } | null
+  let claims: { active?: unknown; org?: unknown; dispatchUserId?: unknown; exp?: unknown; managed?: unknown } | null
   try {
     const response = await fetch("https://auth.bolthub.net/api/bolthub/internal/dispatch/introspect", {
       method: "POST",
@@ -147,6 +148,15 @@ async function requireBoltHubOrg(token: string, slug: string): Promise<ApiContex
     throw new ApiError(401, "Invalid BoltHub identity", "unauthenticated")
   }
 
+  const managed=isManagedId(row.user.id)
+  const policy=managed?parseManagedPolicy(claims):null
+  if(managed ? (!policy||!validManagedRole(row.role)||row.user.isSuperAdmin||slug!=="bolthub") : process.env.BOLTHUB_AUTH_BRIDGE_ENABLED !== "true")
+    throw new ApiError(401,"Invalid BoltHub identity","unauthenticated")
+  const permissions=new Set(row.role.permissions)
+  if(managed && policy){
+    if(policy.chat) permissions.add(MANAGED_PROXY)
+    else permissions.delete("chats.create")
+  }
   return {
     session: {
       id: `bolthub:${row.user.id}`,
@@ -164,7 +174,7 @@ async function requireBoltHubOrg(token: string, slug: string): Promise<ApiContex
     org: row.org,
     membership: row.membership,
     role: row.role,
-    permissions: new Set(row.role.permissions),
+    permissions,
     locked: await computeLock(row.org),
     via: "api_key",
   }
@@ -186,7 +196,7 @@ export async function requireApiOrg(req: NextRequest, slug: string): Promise<Api
         or(isNull(schema.apiKeys.expiresAt), gt(schema.apiKeys.expiresAt, new Date()))
       ),
     })
-    if (!key || !key.userId) throw new ApiError(401, "Invalid API key", "unauthenticated")
+    if (!key || !key.userId || isManagedId(key.userId)) throw new ApiError(401, "Invalid API key", "unauthenticated")
     const rows = await db
       .select({ org: schema.organizations, membership: schema.memberships, role: schema.roles, user: schema.users })
       .from(schema.organizations)

@@ -4,6 +4,7 @@ import { db, schema } from "@/server/db"
 import { hmac } from "@/server/crypto"
 import { createSession, getCurrentSession, SESSION_COOKIE, sessionCookieOptions } from "@/server/auth/session"
 import { getAppUrl } from "@/server/env"
+import {isManagedId,managedPolicy,sessionHashFromLabel} from "@/server/bolthub-managed"
 
 const allowedOrigins = new Set(["https://bolthub.net", "https://www.bolthub.net"])
 function fail(status = 403) {
@@ -18,7 +19,8 @@ export async function POST(req: NextRequest) {
     if (typeof ticket !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) return fail()
     const hash = hmac(ticket, "bolthub-sso")
     const row = await db.query.loginTokens.findFirst({ where: and(eq(schema.loginTokens.tokenHash, hash), isNull(schema.loginTokens.usedAt), gt(schema.loginTokens.expiresAt, new Date())) })
-    const subject = row?.redirectTo?.match(/^\/w\/bolthub\/inbox#([a-f0-9-]{36})$/i)?.[1]
+    const link = row?.redirectTo?.match(/^\/w\/bolthub\/inbox#([a-f0-9-]{36})(?::([a-f0-9]{64}))?$/i)
+    const subject=link?.[1],sessionHash=link?.[2]
     if (!row || !subject || !row.email.startsWith("bolthub-sso:")) return fail()
     const [match] = await db.select({ user: schema.users }).from(schema.users)
       .innerJoin(schema.memberships, eq(schema.memberships.userId, schema.users.id))
@@ -26,6 +28,7 @@ export async function POST(req: NextRequest) {
       .where(and(eq(schema.users.id, subject), sql`lower(${schema.users.email}) = ${row.email.slice("bolthub-sso:".length)}`, eq(schema.users.status, "active"), eq(schema.memberships.status, "active"), eq(schema.organizations.slug, "bolthub")))
       .limit(1)
     if (!match) return fail()
+    if(isManagedId(match.user.id)&&(!sessionHash||!(await managedPolicy(match.user.id,sessionHash))?.mail))return fail()
     const existing = await getCurrentSession()
     if (existing && (existing.user.id !== match.user.id || existing.session.impersonatorId)) return new NextResponse("A different Mail account is signed in. Sign out of Mail first, then return to BoltHub.", { status: 409, headers: { "Cache-Control": "no-store", "Content-Type": "text/plain" } })
     // Atomically claim the unexpired token. Concurrent requests cannot replay it.
@@ -36,8 +39,8 @@ export async function POST(req: NextRequest) {
     const response = NextResponse.redirect(new URL("/w/bolthub/inbox", getAppUrl()), 303)
     response.headers.set("Cache-Control", "no-store")
     response.headers.set("Referrer-Policy", "no-referrer")
-    if (!existing) {
-      const { token } = await createSession(match.user.id, { userAgent: req.headers.get("user-agent") })
+    if (!existing || (isManagedId(match.user.id)&&sessionHashFromLabel(existing.session.deviceLabel)!==sessionHash)) {
+      const { token } = await createSession(match.user.id, { userAgent: req.headers.get("user-agent"), bolthubSessionHash: sessionHash })
       response.cookies.set(SESSION_COOKIE, token, sessionCookieOptions())
     }
     return response

@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm"
 import { db, schema } from "@/server/db"
 import { getCurrentSession, type CurrentSession } from "@/server/auth/session"
 import { getSettings } from "@/server/settings"
+import {isManagedId,validManagedRole} from "@/server/bolthub-managed"
 import type { Permission } from "@/lib/permissions"
 
 /**
@@ -98,12 +99,15 @@ export const loadOrgContext = cache(async (slug: string): Promise<OrgContext | n
     .limit(1)
   const row = rows[0]
   if (!row || row.membership.status !== "active") return null
+  if(isManagedId(s.user.id) && (slug!=="bolthub" || !validManagedRole(row.role))) return null
+  const permissions = new Set(row.role.permissions)
+  if(isManagedId(s.user.id)) permissions.delete("chats.create")
   return {
     ...s,
     org: row.org,
     membership: row.membership,
     role: row.role,
-    permissions: new Set(row.role.permissions),
+    permissions,
     locked: await computeLock(row.org),
   }
 })

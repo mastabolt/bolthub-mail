@@ -7,6 +7,7 @@ import { db, schema } from "@/server/db"
 import { hashToken, randomToken } from "@/server/crypto"
 import { isSecureContext } from "@/server/env"
 import { getSettings } from "@/server/settings"
+import { isManagedId,managedPolicy,managedMembershipValid,MANAGED_SESSION_PREFIX,sessionHashFromLabel } from "@/server/bolthub-managed"
 
 /**
  * Sessions
@@ -42,8 +43,10 @@ function describeDevice(userAgent: string | null | undefined): string {
 
 export async function createSession(
   userId: string,
-  meta: { ip?: string | null; userAgent?: string | null; impersonatorId?: string | null } = {}
+  meta: { ip?: string | null; userAgent?: string | null; impersonatorId?: string | null; bolthubSessionHash?: string } = {}
 ) {
+  if (isManagedId(userId) && (!meta.bolthubSessionHash || !(await managedPolicy(userId,meta.bolthubSessionHash))?.mail || !(await managedMembershipValid(userId))))
+    throw new Error("BoltHub sign-in is required")
   const auth = await getSettings("auth")
   const security = await getSettings("security")
   const token = randomToken(32)
@@ -55,7 +58,7 @@ export async function createSession(
       tokenHash: hashToken(token),
       ip: meta.ip ?? null,
       userAgent: meta.userAgent ?? null,
-      deviceLabel: describeDevice(meta.userAgent),
+      deviceLabel: (isManagedId(userId) ? MANAGED_SESSION_PREFIX+meta.bolthubSessionHash+" • " : "")+describeDevice(meta.userAgent),
       impersonatorId: meta.impersonatorId ?? null,
       expiresAt,
     })
@@ -104,6 +107,7 @@ export async function validateSessionToken(token: string | undefined | null): Pr
     .limit(1)
   const row = rows[0]
   if (!row || row.user.status !== "active") return null
+  if (isManagedId(row.user.id) && (!sessionHashFromLabel(row.session.deviceLabel) || row.session.impersonatorId || row.user.isSuperAdmin || !(await managedPolicy(row.user.id,sessionHashFromLabel(row.session.deviceLabel)))?.mail || !(await managedMembershipValid(row.user.id)))) return null
 
   // Refresh at most every 10 minutes: last-used + sliding expiry.
   // Impersonation sessions keep their short fixed lifetime and don't count as the user's activity.

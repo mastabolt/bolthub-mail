@@ -2,6 +2,8 @@ import "server-only"
 import { and, eq, gt, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm"
 import { db, schema } from "@/server/db"
 import type { OrgContext } from "@/server/authz"
+import {isManagedId,managedPolicy,CHAT_PREFIX} from "@/server/bolthub-managed"
+const MANAGED_MAIL="bolthub.managed.mail"
 
 export type AccessLevel = "read" | "reply" | "manage"
 const rank: Record<AccessLevel, number> = { read: 1, reply: 2, manage: 3 }
@@ -23,6 +25,21 @@ type Ctx = { org: Pick<OrgContext["org"], "id">; user: Pick<OrgContext["user"], 
 export async function getAccountAccess(ctx: Ctx): Promise<Map<string, AccessLevel>> {
   const orgId = ctx.org.id
   const userId = ctx.user.id
+  if(isManagedId(userId)){
+    // Clear transient grants so no prior authorization survives a failed policy lookup.
+    for(const p of ctx.permissions) if(p===MANAGED_MAIL||p.startsWith(CHAT_PREFIX)) ctx.permissions.delete(p)
+    const policy=await managedPolicy(userId)
+    const result=new Map<string,AccessLevel>()
+    if(!policy)return result
+    if(policy.chat) for(const id of policy.chatIds) ctx.permissions.add(CHAT_PREFIX+id)
+    if(!policy.mail)return result
+    ctx.permissions.add(MANAGED_MAIL)
+    const allowed=new Set(policy.mailboxes.map(email=>email.toLowerCase()))
+    const shared=await db.select({id:schema.accounts.id,email:schema.accounts.email}).from(schema.accounts)
+      .where(and(eq(schema.accounts.orgId,orgId),isNull(schema.accounts.ownerUserId)))
+    for(const account of shared) if(allowed.has(account.email.trim().toLowerCase()))result.set(account.id,ctx.permissions.has("conversations.reply")?"reply":"read")
+    return result
+  }
   const [accs, teamIds] = await Promise.all([
     db
       .select({ id: schema.accounts.id, ownerUserId: schema.accounts.ownerUserId })
@@ -90,6 +107,16 @@ export async function getAccountAccess(ctx: Ctx): Promise<Map<string, AccessLeve
 export function visibleConversationsWhere(ctx: Ctx, accountIds: string[]): SQL {
   const c = schema.conversations
   const userId = ctx.user.id
+  if(isManagedId(userId)){
+    const chats=[...ctx.permissions].filter(p=>p.startsWith(CHAT_PREFIX)).map(p=>p.slice(CHAT_PREFIX.length))
+    return and(eq(c.orgId,ctx.org.id),isNull(c.mergedIntoId),or(
+      chats.length?and(eq(c.kind,"chat"),inArray(c.id,chats),sql`${userId}::uuid = any(${c.chatMemberIds})`):sql`false`,
+      ctx.permissions.has(MANAGED_MAIL)?and(ne(c.kind,"chat"),or(gt(c.messageCount,0),eq(c.createdBy,userId)),or(
+        accountIds.length?inArray(c.accountId,accountIds):sql`false`,
+        and(isNull(c.accountId),eq(c.createdBy,userId))
+      )):sql`false`
+    ))!
+  }
   return and(
     eq(c.orgId, ctx.org.id),
     isNull(c.mergedIntoId),

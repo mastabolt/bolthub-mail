@@ -4,6 +4,7 @@ import { ApiError, requireApiOrg, type ApiContext } from "@/server/api"
 import { assertWritable } from "@/server/authz"
 import { isUuid } from "@/lib/inbox/boxes"
 import type { Permission } from "@/lib/permissions"
+import {isManagedId} from "@/server/bolthub-managed"
 import { loadScope, type InboxScope } from "./scope"
 
 type ReadScope = "conversations.read" | "contacts.read" | "tasks.read"
@@ -26,7 +27,7 @@ function isRestrictedKey(ctx: ApiContext) {
  * full-access keys are unaffected; their role and inbox access decide.
  */
 export function assertApiScope(ctx: ApiContext, scope: ReadScope) {
-  if (!isRestrictedKey(ctx) || ctx.permissions.has(scope) || IMPLIED_BY[scope].some((p) => ctx.permissions.has(p))) return
+  if ((!isManagedId(ctx.user.id)&&!isRestrictedKey(ctx)) || ctx.permissions.has(scope) || IMPLIED_BY[scope].some((p) => ctx.permissions.has(p))) return
   throw new ApiError(403, `This API key is missing the “${scope}” scope`, "forbidden")
 }
 

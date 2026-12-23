@@ -2,6 +2,7 @@ import "server-only"
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm"
 import { db, schema } from "@/server/db"
 import { getSettings } from "@/server/settings"
+import {isManagedId,managedPolicy} from "@/server/bolthub-managed"
 import type { AccountSummary, Bootstrap, BoxCounts, ChatSummary, InboxSettings, SignatureSummary } from "@/lib/inbox/types"
 import {
   activeSql,
@@ -79,6 +80,9 @@ export async function getBoxCounts(ctx: Ctx, scope: InboxScope): Promise<BoxCoun
 
 export async function listChats(ctx: Ctx): Promise<ChatSummary[]> {
   const me = ctx.user.id
+  const managed=isManagedId(me)
+  const policy=managed?await managedPolicy(me):null
+  if(managed&&(!policy?.chat||!policy.chatIds.length))return []
   const rows = await db
     .select({
       id: c.id,
@@ -90,7 +94,7 @@ export async function listChats(ctx: Ctx): Promise<ChatSummary[]> {
       unread: sql<boolean>`${unreadSql(me)}`,
     })
     .from(c)
-    .where(and(eq(c.orgId, ctx.org.id), eq(c.kind, "chat"), isNull(c.mergedIntoId), sql`${me}::uuid = any(${c.chatMemberIds})`))
+    .where(and(eq(c.orgId, ctx.org.id), eq(c.kind, "chat"), isNull(c.mergedIntoId), sql`${me}::uuid = any(${c.chatMemberIds})`, managed?inArray(c.id,policy!.chatIds):undefined))
     .orderBy(sql`${c.lastActivityAt} desc`)
     .limit(200)
   return rows.map((r) => ({
@@ -188,6 +192,10 @@ export async function getBootstrap(ctx: Ctx, scope: InboxScope): Promise<Bootstr
     getInboxSettings(ctx),
   ])
 
+  const managed=isManagedId(me)
+  const policy=managed?await managedPolicy(me):null
+  const peerIds=new Set(policy?.peerIds||[])
+  const visibleTeams=new Set(accounts.map(a=>a.teamId).filter(Boolean))
   const myMembership = members.find((m) => m.id === me)
   const accountSummaries: AccountSummary[] = accounts.map((a) => ({
     id: a.id,
@@ -223,7 +231,7 @@ export async function getBootstrap(ctx: Ctx, scope: InboxScope): Promise<Bootstr
       title: myMembership?.title ?? null,
       preferences: (ctx.user.preferences ?? {}) as Record<string, unknown>,
     },
-    members: members.map((m) => ({
+    members: members.filter(m=>!managed||m.id===me||peerIds.has(m.id)).map((m) => ({
       id: m.id,
       name: m.name,
       email: m.email,
@@ -232,8 +240,8 @@ export async function getBootstrap(ctx: Ctx, scope: InboxScope): Promise<Bootstr
       role: { key: m.roleKey, name: m.roleName },
       lastSeenAt: m.lastSeenAt?.toISOString() ?? null,
     })),
-    teams: teams.map((t) => {
-      const memberIds = teamMembers.filter((tm) => tm.teamId === t.id).map((tm) => tm.userId)
+    teams: teams.filter(t=>!managed||visibleTeams.has(t.id)).map((t) => {
+      const memberIds = teamMembers.filter((tm) => tm.teamId === t.id && (!managed||tm.userId===me||peerIds.has(tm.userId))).map((tm) => tm.userId)
       return { id: t.id, name: t.name, color: t.color, icon: t.icon, memberIds, isMember: memberIds.includes(me) }
     }),
     accounts: accountSummaries,

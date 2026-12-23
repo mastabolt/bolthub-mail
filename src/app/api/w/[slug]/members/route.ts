@@ -2,6 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm"
 import { json, requireApiOrg, route } from "@/server/api"
 import { db, schema } from "@/server/db"
 import type { MemberSummary } from "@/lib/inbox/types"
+import {isManagedId,managedPolicy} from "@/server/bolthub-managed"
 
 /** GET /api/w/[slug]/members → { items: MemberSummary[] } (active members, for mentions & assignment) */
 export const GET = route<{ slug: string }>(async (req, { params }) => {
@@ -22,7 +23,8 @@ export const GET = route<{ slug: string }>(async (req, { params }) => {
     .innerJoin(schema.roles, eq(schema.roles.id, schema.memberships.roleId))
     .where(and(eq(schema.memberships.orgId, ctx.org.id), eq(schema.memberships.status, "active"), eq(schema.users.status, "active")))
     .orderBy(asc(sql`lower(coalesce(${schema.users.name}, ${schema.users.email}))`))
-  const items: MemberSummary[] = rows.map((m) => ({
+  const policy=isManagedId(ctx.user.id)?await managedPolicy(ctx.user.id):null
+  const items: MemberSummary[] = rows.filter(m=>!isManagedId(ctx.user.id)||m.id===ctx.user.id||policy?.peerIds.includes(m.id)).map((m) => ({
     id: m.id,
     name: m.name,
     email: m.email,

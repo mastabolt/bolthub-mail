@@ -7,6 +7,7 @@ import { publish } from "@/server/realtime"
 import { nextConversationNumber } from "@/server/orgs"
 import { activeMemberIds, addEvent, upsertUserState } from "./mutations"
 import type { Ctx } from "./scope"
+import {isManagedId,managedPolicy,MANAGED_PROXY} from "@/server/bolthub-managed"
 
 export const createChatSchema = z.object({
   name: z.string().trim().max(80).optional(),
@@ -28,6 +29,10 @@ export async function createChat(ctx: Ctx, input: z.infer<typeof createChatSchem
   if (!ctx.permissions.has("chats.create")) throw new ApiError(403, "You don't have permission to create chats", "forbidden")
   const me = ctx.user.id
   const requested = [...new Set([me, ...input.memberIds])]
+  if(isManagedId(me)){
+    const p=await managedPolicy(me)
+    if(!ctx.permissions.has(MANAGED_PROXY)||!p?.chat||requested.some(id=>id!==me&&!p.peerIds.includes(id)))throw new ApiError(403,"Chat participants must share an authorized BoltHub workspace","forbidden")
+  }
   const valid = await activeMemberIds(ctx.org.id, requested)
   const memberIds = requested.filter((id) => valid.has(id))
   if (memberIds.length < 2) throw new ApiError(400, "Pick at least one teammate", "invalid_members")
@@ -66,6 +71,10 @@ export async function createChat(ctx: Ctx, input: z.infer<typeof createChatSchem
 
 export async function updateChat(ctx: Ctx, chatId: string, input: z.infer<typeof updateChatSchema>) {
   const me = ctx.user.id
+  if(isManagedId(me)){
+    const p=await managedPolicy(me)
+    if(!ctx.permissions.has(MANAGED_PROXY)||!p?.chat||!p.chatIds.includes(chatId)||input.addMemberIds?.some(id=>!p.peerIds.includes(id)))throw new ApiError(403,"Chat workspace is not authorized","forbidden")
+  }
   const conv = await db.query.conversations.findFirst({
     where: and(eq(schema.conversations.id, chatId), eq(schema.conversations.orgId, ctx.org.id), eq(schema.conversations.kind, "chat")),
   })

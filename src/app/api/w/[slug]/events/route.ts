@@ -6,6 +6,7 @@ import { subscribe, type RealtimeEvent } from "@/server/realtime"
 import { db, schema } from "@/server/db"
 import { getAccountAccess, visibleConversationIds } from "@/server/access"
 import { assertApiScope } from "@/server/conversations/context"
+import {isManagedId,managedPolicy} from "@/server/bolthub-managed"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -53,6 +54,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
   }
   /** Explicitly addressed events and my own always arrive; other conversation events need visibility. */
   const deliverable = async (event: RealtimeEvent) => {
+    if(isManagedId(me)){
+      if(!(await managedPolicy(me))?.mail)return false
+      if(!event.conversationId)return event.userIds?.includes(me)===true && event.type==="notification.created"
+      const fresh=[...(await getAccountAccess(ctx)).keys()]
+      return (await visibleConversationIds(ctx,[event.conversationId],fresh)).has(event.conversationId)
+    }
     if (!event.conversationId) return true
     if (event.userIds) {
       // Addressed to me about this conversation (assigned, mentioned...): its visibility may have changed.
@@ -84,6 +91,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
         queue = queue.then(async () => {
           if (closed || !(await deliverable(event))) return
           const { userIds: _recipients, ...payload } = event
+          if(isManagedId(me)&&!event.conversationId) delete payload.data
           void _recipients
           send(`data: ${JSON.stringify(payload)}\n\n`)
         })

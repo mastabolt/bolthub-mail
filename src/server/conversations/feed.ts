@@ -6,6 +6,8 @@ import { publish } from "@/server/realtime"
 import type { CannedResponseItem, NotificationPage, RecipientSuggestion } from "@/lib/inbox/types"
 import { visibleContactsWhere } from "@/server/contacts"
 import { visibleWhere, type Ctx, type InboxScope } from "./scope"
+import {isManagedId} from "@/server/bolthub-managed"
+import {getAccountAccess,visibleConversationsWhere} from "@/server/access"
 
 /* ------------------------------ Notifications ------------------------------ */
 
@@ -17,7 +19,8 @@ export async function listNotifications(ctx: Ctx, opts: { cursor?: string | null
     before = new Date(opts.cursor)
     if (Number.isNaN(before.getTime())) throw new ApiError(400, "Invalid cursor", "invalid_cursor")
   }
-  const base = and(eq(n.orgId, ctx.org.id), eq(n.userId, ctx.user.id), opts.mailComments ? and(inArray(n.type, ['comment', 'mention']), sql`exists (select 1 from ${schema.conversations} where ${schema.conversations.id} = ${n.conversationId} and ${schema.conversations.kind} = 'email')`) : undefined)
+  const managedFilter=isManagedId(ctx.user.id)?sql`exists (select 1 from ${schema.conversations} where ${schema.conversations.id}=${n.conversationId} and ${visibleConversationsWhere(ctx,[...(await getAccountAccess(ctx)).keys()])})`:undefined
+  const base = and(eq(n.orgId, ctx.org.id), eq(n.userId, ctx.user.id), managedFilter, opts.mailComments ? and(inArray(n.type, ['comment', 'mention']), sql`exists (select 1 from ${schema.conversations} where ${schema.conversations.id} = ${n.conversationId} and ${schema.conversations.kind} = 'email')`) : undefined)
   const [rows, counts] = await Promise.all([
     db
       .select()
