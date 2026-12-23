@@ -132,8 +132,8 @@ export async function checkSlugAvailability(raw: string): Promise<SlugCheck> {
 
 /** May this user create (another) workspace, per `auth.workspaceCreation`? */
 export async function canCreateWorkspace(user: { isSuperAdmin: boolean }) {
-  const auth = await getSettings("auth")
-  return auth.workspaceCreation === "anyone" || user.isSuperAdmin
+  // BoltHub workspaces are provisioned by instance administrators only.
+  return user.isSuperAdmin
 }
 
 /**
