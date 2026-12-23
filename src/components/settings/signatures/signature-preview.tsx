@@ -2,12 +2,15 @@
 
 import { fillSampleVariables, RichTextPreview } from "@/components/settings/rich-text-editor"
 import { cn } from "@/lib/utils"
+import { renderTemplate } from "@/lib/inbox/templates"
+import { purify } from "@/lib/inbox/purify"
+import { hasFormattedSignature, SignatureMarkup } from "./signature-markup"
 import { isBlankHtml } from "../responses/text"
 
 export type PreviewUser = { name: string; title: string; email: string }
 
 /** Signature rendered below a mock message, with the viewer's details filled in. */
-export function SignaturePreview({ body, user, className, compact }: { body: string; user: PreviewUser; className?: string; compact?: boolean }) {
+export function SignaturePreview({ body, user, className, compact, formatted }: { body: string; user: PreviewUser; className?: string; compact?: boolean; formatted?: boolean }) {
   const filled = fillSampleVariables(body, {
     "user.name": user.name,
     "user.title": user.title || "Your title",
@@ -24,8 +27,10 @@ export function SignaturePreview({ body, user, className, compact }: { body: str
       <div className={cn(!compact && "border-t border-dashed pt-3")}>
         {isBlankHtml(body) ? (
           <p className="text-sm text-muted-foreground">Your signature preview appears here.</p>
+        ) : (formatted || hasFormattedSignature(body)) ? (
+          <SignatureMarkup html={renderTemplate(body, { user: { name: user.name, title: user.title || "Your title", email: user.email } })} />
         ) : (
-          <RichTextPreview html={filled} className={cn(compact && "line-clamp-4 text-[13px]")} />
+          <RichTextPreview html={purify(filled)} className={cn(compact && "line-clamp-4 text-[13px]")} />
         )}
       </div>
     </div>

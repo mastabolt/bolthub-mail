@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull, notInArray, sql } from "drizzle-orm"
 import { db, schema, type DbOrTx } from "@/server/db"
 import type { OrgContext } from "@/server/authz"
 import { fail } from "@/server/workspace/context"
-import { isEmptyRichText, sanitizeRichText } from "@/server/workspace/html"
+import { isEmptyRichText, sanitizeSignatureHtml } from "@/server/workspace/html"
 
 /**
  * Email signatures.
@@ -44,7 +44,7 @@ export async function getEditableSignature(ctx: SignatureCtx, id: string): Promi
 }
 
 function cleanBody(html: string) {
-  const body = sanitizeRichText(html)
+  const body = sanitizeSignatureHtml(html)
   if (isEmptyRichText(body)) fail("The signature can't be empty.")
   if (body.length > 50_000) fail("The signature is too long.")
   return body

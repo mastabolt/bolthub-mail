@@ -8,6 +8,32 @@ import sanitizeHtml from "sanitize-html"
  * plain text.
  */
 export function sanitizeRichText(html: string): string {
+  return sanitizeSettingsHtml(html, false)
+}
+
+/** Email signature layouts use a narrowly allowlisted set of additional inline styles. */
+export function sanitizeSignatureHtml(html: string): string {
+  return sanitizeSettingsHtml(html, true)
+}
+
+const length = /^(?:0|\d{1,3}(?:\.\d{1,2})?(?:px|em|rem|%))$/i
+const spacing = /^(?:0|\d{1,3}(?:\.\d{1,2})?(?:px|em|rem|%))(?:\s+(?:0|\d{1,3}(?:\.\d{1,2})?(?:px|em|rem|%))){0,3}$/i
+const border = /^(?:0|none|\d{1,2}px\s+solid\s+#[0-9a-f]{3,8})$/i
+
+function sanitizeSettingsHtml(html: string, signature: boolean): string {
+  const signatureStyles: Record<string, RegExp[]> = signature ? {
+    "font-family": [/^[a-z ,\-'"]{1,120}$/i],
+    "font-style": [/^(normal|italic|oblique)$/],
+    "line-height": [/^(?:normal|\d(?:\.\d{1,2})?|\d{1,3}(?:px|%))$/],
+    "vertical-align": [/^(top|middle|bottom|baseline)$/],
+    "border-collapse": [/^(collapse|separate)$/],
+    "text-decoration": [/^(none|underline|line-through)$/],
+    "display": [/^(block|inline|inline-block|table|table-cell)$/],
+    width: [length], "max-width": [length], height: [length], "max-height": [length],
+    margin: [spacing], "margin-top": [length], "margin-right": [length], "margin-bottom": [length], "margin-left": [length],
+    padding: [spacing], "padding-top": [length], "padding-right": [length], "padding-bottom": [length], "padding-left": [length],
+    border: [border], "border-bottom": [border], "border-top": [border], "border-left": [border], "border-right": [border],
+  } : {}
   return sanitizeHtml(html, {
     allowedTags: [
       "p", "br", "strong", "b", "em", "i", "u", "s", "a", "ul", "ol", "li", "blockquote",
@@ -16,7 +42,8 @@ export function sanitizeRichText(html: string): string {
     allowedAttributes: {
       a: ["href", "target", "rel", "title"],
       img: ["src", "alt", "width", "height", "title"],
-      td: ["colspan", "rowspan"],
+      table: signature ? ["width", "border", "cellpadding", "cellspacing", "role"] : [],
+      td: signature ? ["colspan", "rowspan", "width", "height", "valign", "align"] : ["colspan", "rowspan"],
       "*": ["style"],
     },
     allowedStyles: {
@@ -25,6 +52,7 @@ export function sanitizeRichText(html: string): string {
         "text-align": [/^(left|right|center|justify)$/],
         "font-weight": [/^(normal|bold|[1-9]00)$/],
         "font-size": [/^\d{1,2}(px|em|rem|%)$/],
+        ...signatureStyles,
       },
     },
     allowedSchemes: ["http", "https", "mailto", "tel"],
