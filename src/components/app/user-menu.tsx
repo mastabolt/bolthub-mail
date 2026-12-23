@@ -119,7 +119,7 @@ export function UserMenu({ align = "start", compact = false, className }: { alig
 
 /** Workspace switcher (name + chevron) listing all workspaces of the user. */
 export function WorkspaceSwitcher({ className }: { className?: string }) {
-  const { org, workspaces, productName } = useOrg()
+  const { org, workspaces, productName, user } = useOrg()
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -139,7 +139,7 @@ export function WorkspaceSwitcher({ className }: { className?: string }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Workspaces</DropdownMenuLabel>
-        {workspaces.map((w) => (
+        {workspaces.filter(w => w.slug !== "bolthub-dev" || w.slug === org.slug).map((w) => (
           <DropdownMenuItem key={w.id} asChild>
             <a href={`/w/${w.slug}/inbox`}>
               <span className="flex size-5 items-center justify-center rounded bg-foreground text-[10px] font-semibold text-background">
@@ -150,12 +150,14 @@ export function WorkspaceSwitcher({ className }: { className?: string }) {
             </a>
           </DropdownMenuItem>
         ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <Link href="/onboarding?new=1">
-            <Plus /> Create workspace
-          </Link>
-        </DropdownMenuItem>
+        {user.isSuperAdmin && <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem asChild>
+            <Link href="/onboarding?new=1">
+              <Plus /> Create workspace
+            </Link>
+          </DropdownMenuItem>
+        </>}
         <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">{productName}</DropdownMenuLabel>
       </DropdownMenuContent>
     </DropdownMenu>
