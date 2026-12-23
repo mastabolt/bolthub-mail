@@ -49,6 +49,7 @@ export function useCounts(slug: string, initial?: BoxCounts) {
     queryFn: () => api.get<{ counts: BoxCounts }>(`/api/w/${slug}/bootstrap?only=counts`).then((r) => r.counts),
     initialData: initial,
     staleTime: 15_000,
+    refetchInterval: 20_000,
   })
 }
 
@@ -111,7 +112,9 @@ export function useNotifications(slug: string) {
       api.get<NotificationPage>(`/api/w/${slug}/notifications?limit=30${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
-    staleTime: 30_000,
+    staleTime: 10_000,
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: 'always',
   })
 }
 
