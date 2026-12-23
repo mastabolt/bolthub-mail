@@ -31,13 +31,43 @@ export async function getAccountAccess(ctx: Ctx): Promise<Map<string, AccessLeve
     const policy=await managedPolicy(userId)
     const result=new Map<string,AccessLevel>()
     if(!policy)return result
+    const [org]=await db.select({slug:schema.organizations.slug}).from(schema.organizations).where(eq(schema.organizations.id,orgId)).limit(1)
+    if(org?.slug!=="bolthub")return result
     if(policy.chat) for(const id of policy.chatIds) ctx.permissions.add(CHAT_PREFIX+id)
     if(!policy.mail)return result
     ctx.permissions.add(MANAGED_MAIL)
     const allowed=new Set(policy.mailboxes.map(email=>email.toLowerCase()))
-    const shared=await db.select({id:schema.accounts.id,email:schema.accounts.email}).from(schema.accounts)
+    const shared=await db.select({id:schema.accounts.id,email:schema.accounts.email,teamId:schema.accounts.teamId,teamName:schema.teams.name}).from(schema.accounts)
+      .leftJoin(schema.teams,and(eq(schema.teams.id,schema.accounts.teamId),eq(schema.teams.orgId,orgId)))
       .where(and(eq(schema.accounts.orgId,orgId),isNull(schema.accounts.ownerUserId)))
-    for(const account of shared) if(allowed.has(account.email.trim().toLowerCase()))result.set(account.id,ctx.permissions.has("conversations.reply")?"reply":"read")
+    // Existing authorized inboxes anchor the stable team IDs. Require the known
+    // business name as well, reject ambiguous anchors, and require an explicit
+    // grant to that same team for every additional shared inbox. Never infer
+    // access from an email domain or from a personal mailbox.
+    const anchors:Record<string,string>={
+      "support@nutreevit.com":"Nutreevit",
+      "info@ehaproperties.com":"EHA Properties",
+      "travel@camettravel.com":"Camet Travel",
+    }
+    const normalize=(name:string)=>name.trim().toLowerCase()
+    const eligibleTeams=new Set<string>()
+    for(const [email,name] of Object.entries(anchors)){
+      if(!allowed.has(email))continue
+      const matches=shared.filter(a=>normalize(a.email)===email && a.teamId && a.teamName && normalize(a.teamName)===normalize(name))
+      if(matches.length!==1)continue
+      const id=matches[0]!.teamId!
+      if(shared.some(a=>a.teamId===id && normalize(a.email)!==email && Object.prototype.hasOwnProperty.call(anchors,normalize(a.email))))continue
+      eligibleTeams.add(id)
+    }
+    const accountIds=shared.filter(a=>a.teamId && eligibleTeams.has(a.teamId)).map(a=>a.id)
+    const grants=accountIds.length?await db.select({accountId:schema.accountAccess.accountId,teamId:schema.accountAccess.teamId,level:schema.accountAccess.level}).from(schema.accountAccess)
+      .where(and(inArray(schema.accountAccess.accountId,accountIds),inArray(schema.accountAccess.teamId,[...eligibleTeams]))):[]
+    for(const account of shared){
+      const email=normalize(account.email)
+      const teamGrant=account.teamId && eligibleTeams.has(account.teamId) && !Object.prototype.hasOwnProperty.call(anchors,email) ? grants.find(g=>g.accountId===account.id && g.teamId===account.teamId) : undefined
+      if(allowed.has(email))result.set(account.id,ctx.permissions.has("conversations.reply")?"reply":"read")
+      else if(teamGrant)result.set(account.id,ctx.permissions.has("conversations.reply") && teamGrant.level!=="read"?"reply":"read")
+    }
     return result
   }
   const [accs, teamIds] = await Promise.all([
