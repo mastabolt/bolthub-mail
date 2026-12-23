@@ -1,4 +1,5 @@
 import "server-only"
+import { createHash } from "node:crypto"
 import { and, eq, inArray } from "drizzle-orm"
 import { db, schema } from "@/server/db"
 import { publish } from "@/server/realtime"
@@ -46,10 +47,13 @@ export async function notify(input: NotifyInput) {
     )
   if (!members.length) return []
 
+  const mentionKey = (userId: string) =>
+    createHash("md5").update("bolthub-mail-mention:" + input.orgId + ":" + userId + ":" + input.commentId).digest("hex")
   const rows = await db
     .insert(schema.notifications)
     .values(
       members.map((m) => ({
+        ...(input.type === "mention" && input.commentId ? { id: mentionKey(m.userId) } : {}),
         orgId: input.orgId,
         userId: m.userId,
         type: input.type,
@@ -61,12 +65,14 @@ export async function notify(input: NotifyInput) {
         data: input.data ?? {},
       }))
     )
+    .onConflictDoNothing()
     .returning()
 
+  if (!rows.length) return []
   await publish({
     orgId: input.orgId,
     type: "notification.created",
-    userIds: members.map((m) => m.userId),
+    userIds: rows.map((row) => row.userId),
     conversationId: input.conversationId ?? undefined,
     actorId: input.actorId ?? undefined,
   })
