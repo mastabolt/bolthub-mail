@@ -37,25 +37,25 @@ export async function getAccountAccess(ctx: Ctx): Promise<Map<string, AccessLeve
     if(!policy.mail)return result
     ctx.permissions.add(MANAGED_MAIL)
     const allowed=new Set(policy.mailboxes.map(email=>email.toLowerCase()))
-    const shared=await db.select({id:schema.accounts.id,email:schema.accounts.email,teamId:schema.accounts.teamId,teamName:schema.teams.name}).from(schema.accounts)
-      .leftJoin(schema.teams,and(eq(schema.teams.id,schema.accounts.teamId),eq(schema.teams.orgId,orgId)))
+    const shared=await db.select({id:schema.accounts.id,email:schema.accounts.email,teamId:schema.accounts.teamId}).from(schema.accounts)
       .where(and(eq(schema.accounts.orgId,orgId),isNull(schema.accounts.ownerUserId)))
-    // Existing authorized inboxes anchor the stable team IDs. Require the known
-    // business name as well, reject ambiguous anchors, and require an explicit
-    // grant to that same team for every additional shared inbox. Never infer
-    // access from an email domain or from a personal mailbox.
+    // BoltHub's central business policy determines the eligible business teams.
+    // Use unique canonical names in the production org to resolve actual team IDs,
+    // including teams with no mailboxes yet. Every newly shared inbox must also
+    // have an explicit grant to its own team. Never infer access from email domains.
     const anchors:Record<string,string>={
       "support@nutreevit.com":"Nutreevit",
       "info@ehaproperties.com":"EHA Properties",
       "travel@camettravel.com":"Camet Travel",
     }
     const normalize=(name:string)=>name.trim().toLowerCase()
+    const teams=await db.select({id:schema.teams.id,name:schema.teams.name}).from(schema.teams).where(eq(schema.teams.orgId,orgId))
     const eligibleTeams=new Set<string>()
     for(const [email,name] of Object.entries(anchors)){
       if(!allowed.has(email))continue
-      const matches=shared.filter(a=>normalize(a.email)===email && a.teamId && a.teamName && normalize(a.teamName)===normalize(name))
+      const matches=teams.filter(t=>normalize(t.name)===normalize(name))
       if(matches.length!==1)continue
-      const id=matches[0]!.teamId!
+      const id=matches[0]!.id
       if(shared.some(a=>a.teamId===id && normalize(a.email)!==email && Object.prototype.hasOwnProperty.call(anchors,normalize(a.email))))continue
       eligibleTeams.add(id)
     }
