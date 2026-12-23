@@ -19,7 +19,36 @@ export async function listNotifications(ctx: Ctx, opts: { cursor?: string | null
     before = new Date(opts.cursor)
     if (Number.isNaN(before.getTime())) throw new ApiError(400, "Invalid cursor", "invalid_cursor")
   }
-  const managedFilter=isManagedId(ctx.user.id)?sql`exists (select 1 from ${schema.conversations} where ${schema.conversations.id}=${n.conversationId} and ${visibleConversationsWhere(ctx,[...(await getAccountAccess(ctx)).keys()])})`:undefined
+  const managed = isManagedId(ctx.user.id)
+  const accountIds = managed ? [...(await getAccountAccess(ctx)).keys()] : []
+  const visibility = managed ? visibleConversationsWhere(ctx, accountIds) : null
+  // Recover recent, explicitly addressed email mentions that could not be delivered
+  // e.g. while the recipient was signed out. Never grant conversation access.
+  // A deterministic notification ID makes the recovery safe alongside live delivery.
+  if (managed && visibility && !before && accountIds.length) {
+    const c = schema.conversations
+    const cm = schema.comments
+    await db.execute(sql`
+      insert into notifications (id, org_id, user_id, type, actor_id, conversation_id, comment_id, title, created_at)
+      select md5('bolthub-mail-mention:' || cm.org_id::text || ':' || ${ctx.user.id}::uuid::text || ':' || cm.id::text)::uuid,
+             cm.org_id, ${ctx.user.id}::uuid, 'mention', cm.author_id, cm.conversation_id, cm.id,
+             'You were mentioned in an internal email comment', cm.created_at
+      from ${cm} cm
+      join ${c} on ${c.id}=cm.conversation_id
+      where cm.org_id=${ctx.org.id}::uuid
+        and cm.deleted_at is null and cm.author_id is distinct from ${ctx.user.id}::uuid
+        and ${ctx.user.id}::uuid=any(cm.mentions)
+        and ${c.kind}='email' and ${visibility}
+        and cm.created_at >= now() - interval '48 hours'
+        and cm.created_at <= now() - interval '15 seconds'
+        and not exists (select 1 from notifications existing
+          where existing.org_id=cm.org_id and existing.user_id=${ctx.user.id}::uuid
+          and existing.comment_id=cm.id and existing.type='mention')
+      order by cm.created_at desc limit 50
+      on conflict (id) do nothing
+    `)
+  }
+  const managedFilter=visibility?sql`exists (select 1 from ${schema.conversations} where ${schema.conversations.id}=${n.conversationId} and ${visibility})`:undefined
   const base = and(eq(n.orgId, ctx.org.id), eq(n.userId, ctx.user.id), managedFilter, opts.mailComments ? and(inArray(n.type, ['comment', 'mention']), sql`exists (select 1 from ${schema.conversations} where ${schema.conversations.id} = ${n.conversationId} and ${schema.conversations.kind} = 'email')`) : undefined)
   const [rows, counts] = await Promise.all([
     db
