@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { AlertTriangle, ArrowLeft, Loader2, Pause, Play, RefreshCw, Server, Trash2 } from "lucide-react"
 import { useOrg } from "@/components/app/org-provider"
 import { useServerAction } from "@/components/settings/use-server-action"
@@ -118,6 +118,11 @@ export function InboxEditor({
   const actions = useServerAction()
   const [deleteMode, setDeleteMode] = useState<"keep" | "delete">("keep")
   const deleteAction = useServerAction()
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  // BoltHub can open the existing confirmation, never execute a deletion.
+  useEffect(() => {
+    if (window.location.hash === "#delete-inbox") setDeleteOpen(true)
+  }, [])
 
   const onSave = () =>
     save.run(
@@ -459,12 +464,16 @@ export function InboxEditor({
                   <Trash2 /> Delete inbox
                 </Button>
               }
+              open={deleteOpen}
               title={`Delete ${inbox.name}?`}
               description="This stops syncing and removes the inbox, its access rules and its folder state from Dispatch."
               destructive
               confirmLabel="Delete inbox"
-              confirmText={deleteMode === "delete" ? inbox.email : undefined}
-              onOpenChange={(o) => !o && setDeleteMode("keep")}
+              confirmText={inbox.email}
+              onOpenChange={(o) => {
+                setDeleteOpen(o)
+                if (!o) setDeleteMode("keep")
+              }}
               onConfirm={async () => {
                 const res = await deleteAction.run(() => deleteInboxAction({ ...ref, conversations: deleteMode }), {
                   success: (r) =>
