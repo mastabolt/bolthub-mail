@@ -1,11 +1,12 @@
 import "server-only"
-import { and, eq, isNull, sql } from "drizzle-orm"
+import { and, eq, inArray, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db, schema } from "@/server/db"
 import { ApiError } from "@/server/api"
+import { audit } from "@/server/audit"
 import { publish } from "@/server/realtime"
 import { nextConversationNumber } from "@/server/orgs"
-import { activeMemberIds, addEvent, upsertUserState } from "./mutations"
+import { activeMemberIds, addEvent, deleteUnreferencedObjects, upsertUserState } from "./mutations"
 import type { Ctx } from "./scope"
 import {isManagedId,managedPolicy,MANAGED_PROXY} from "@/server/bolthub-managed"
 
@@ -119,4 +120,39 @@ export async function updateChat(ctx: Ctx, chatId: string, input: z.infer<typeof
     userIds: [...new Set([...conv.chatMemberIds, ...members])],
   })
   return { id: chatId, memberIds: members, name: set.subject ?? conv.subject }
+}
+
+
+export const deleteChatSchema = z.object({ confirmPhrase: z.literal("DELETE") })
+
+/** Chat-only permanent deletion; the generic email deletion API deliberately
+ * rejects chat rows. Require delete permission, explicit confirmation at the
+ * route, and membership of this exact room. Never touch mail or linked Drive files.
+ */
+export async function deleteChat(ctx: Ctx, chatId: string) {
+  const me = ctx.user.id
+  if (isManagedId(me) || !ctx.permissions.has("conversations.delete")) {
+    throw new ApiError(403, "Administrator permission is required to permanently delete chats", "forbidden")
+  }
+  const c = schema.conversations
+  const a = schema.attachments
+  const result = await db.transaction(async tx => {
+    const [conv] = await tx.select().from(c).where(and(
+      eq(c.id, chatId), eq(c.orgId, ctx.org.id), eq(c.kind, "chat"),
+      sql`${me}::uuid = any(${c.chatMemberIds})`,
+    )).for("update")
+    if (!conv) throw new ApiError(404, "Chat not found", "not_found")
+    const files = await tx.select({ id:a.id, storageKey:a.storageKey }).from(a).where(and(
+      eq(a.orgId, ctx.org.id),
+      sql`${a.commentId} in (select id from comments where conversation_id = ${chatId}::uuid)`,
+    ))
+    if (files.length) await tx.delete(a).where(inArray(a.id, files.map(f => f.id)))
+    await tx.delete(c).where(and(eq(c.id, chatId), eq(c.orgId, ctx.org.id), eq(c.kind, "chat")))
+    return { memberIds: conv.chatMemberIds, files: files.map(f=>f.storageKey) }
+  })
+  // The storage helper preserves objects still referenced by other conversations.
+  await deleteUnreferencedObjects(result.files).catch(err => console.error("[chat delete] attachment cleanup failed", err))
+  await audit({ orgId:ctx.org.id, actorId:me, action:"chat.deleted", targetType:"conversation", targetId:chatId })
+  await publish({ orgId:ctx.org.id, type:"conversation.deleted", conversationId:chatId, actorId:me, userIds:result.memberIds }).catch(err => console.error("[chat delete] event publish failed", err))
+  return { deletedId: chatId }
 }
