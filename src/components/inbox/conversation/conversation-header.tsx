@@ -13,6 +13,7 @@ import {
   Flag,
   GitMerge,
   Mail,
+  LoaderCircle,
   MessageSquare,
   PanelRight,
   Pin,
@@ -71,11 +72,11 @@ import type { ConversationCommands } from "./use-conversation-commands"
 const MOBILE_ANCHOR =
   "max-md:pointer-events-none max-md:absolute max-md:top-12 max-md:right-3 max-md:size-px max-md:min-w-0 max-md:overflow-hidden max-md:border-0 max-md:p-0 max-md:opacity-0"
 
-function HeaderButton({ label, shortcut, onClick, active, children, className }: { label: string; shortcut?: string; onClick?: () => void; active?: boolean; children: React.ReactNode; className?: string }) {
+function HeaderButton({ label, shortcut, onClick, active, children, className, busy }: { label: string; shortcut?: string; onClick?: () => void; active?: boolean; children: React.ReactNode; className?: string; busy?: boolean }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label={label} aria-pressed={active} onClick={onClick} className={className}>
+        <Button variant="ghost" size="icon-sm" aria-label={label} aria-pressed={active} aria-busy={busy} disabled={busy} onClick={onClick} className={className}>
           {children}
         </Button>
       </TooltipTrigger>
@@ -244,8 +245,8 @@ export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails, co
           )}
 
           {writable && conv.kind === "email" && canDelete && (
-            <HeaderButton label={conv.isTrash ? "Restore from Trash" : "Delete (move to Trash)"} shortcut={!conv.isTrash ? "Delete" : undefined} onClick={cmd.toggleTrash} className="max-md:hidden">
-              {conv.isTrash ? <ArchiveRestore /> : <Trash2 />}
+            <HeaderButton label={cmd.trashPending ? "Updating Trash…" : conv.isTrash ? "Restore from Trash" : "Delete (move to Trash)"} shortcut={!conv.isTrash && !cmd.trashPending ? "Delete" : undefined} onClick={cmd.toggleTrash} busy={cmd.trashPending} className="max-md:hidden">
+              {cmd.trashPending ? <LoaderCircle className="animate-spin" /> : conv.isTrash ? <ArchiveRestore /> : <Trash2 />}
             </HeaderButton>
           )}
 
@@ -330,12 +331,12 @@ export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails, co
                     <Hint action="spam" />
                   </DropdownMenuItem>
                   {canDelete && (
-                    <DropdownMenuItem variant={conv.isTrash ? "default" : "destructive"} onSelect={cmd.toggleTrash}>
-                      {conv.isTrash ? <ArchiveRestore /> : <Trash2 />} {conv.isTrash ? "Restore" : "Move to trash"}
+                    <DropdownMenuItem variant={conv.isTrash ? "default" : "destructive"} disabled={cmd.trashPending} onSelect={cmd.toggleTrash}>
+                      {cmd.trashPending ? <LoaderCircle className="animate-spin" /> : conv.isTrash ? <ArchiveRestore /> : <Trash2 />} {cmd.trashPending ? "Updating Trash…" : conv.isTrash ? "Restore" : "Move to trash"}
                       <Hint action="trash" />
                     </DropdownMenuItem>
                   )}
-                  {canDelete && conv.isTrash && (
+                  {canDelete && conv.isTrash && !cmd.trashPending && (
                     <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)}>
                       <Trash2 /> Delete permanently
                     </DropdownMenuItem>
@@ -445,3 +446,4 @@ export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails, co
     </header>
   )
 }
+

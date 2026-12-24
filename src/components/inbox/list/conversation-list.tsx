@@ -244,9 +244,10 @@ export function ConversationList({ box }: { box: string }) {
             )}
             <Button
               variant="ghost"
-              size="icon"
-              className="size-10 md:hidden"
+              size="icon-sm"
+              className="max-md:size-10"
               aria-label="Search"
+              title="Search mail"
               onClick={() => inboxUI.set({ paletteOpen: true, paletteQuery: "" })}
             >
               <Search />
@@ -402,3 +403,4 @@ export function ConversationList({ box }: { box: string }) {
     </div>
   )
 }
+

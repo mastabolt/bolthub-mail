@@ -18,6 +18,8 @@ export type RunOptions = {
   undo?: string
   /** Called after the server confirmed the change */
   onDone?: () => void
+  /** Called after success or failure, including rollback. */
+  onFinish?: () => void
 }
 
 /**
@@ -132,9 +134,11 @@ export function useConversationActions() {
         .catch(() => {
           /* rolled back + toast in onError */
         })
+        .finally(() => opts.onFinish?.())
     },
     [find, mutateAsync]
   )
 
   return { run, find, pending: isPending }
 }
+

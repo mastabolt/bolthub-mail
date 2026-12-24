@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useMemo } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -22,7 +22,9 @@ export function useConversationCommands(conv: ConversationDetail | undefined, bo
   const { slug, meId, bootstrap } = useInbox()
   const router = useRouter()
   const qc = useQueryClient()
-  const { run, pending } = useConversationActions()
+  const { run } = useConversationActions()
+  const trashLocks = useRef(new Set<string>())
+  const [trashPending, setTrashPending] = useState<Set<string>>(() => new Set())
   const id = conv?.id
 
   const listHref = `/w/${slug}/${box}`
@@ -43,10 +45,20 @@ export function useConversationCommands(conv: ConversationDetail | undefined, bo
       if (patch.trash !== undefined) {
         // Do not advance away from a message until the server confirms the Trash move.
         // Avoid navigating if the user opened another conversation while it was pending.
+        if (trashLocks.current.has(conv.id)) return
+        trashLocks.current.add(conv.id)
+        setTrashPending(new Set(trashLocks.current))
         const path = window.location.pathname
-        run([conv.id], patch, { undo, onDone: () => {
-          if (target && window.location.pathname === path) router.replace(target)
-        } })
+        run([conv.id], patch, {
+          undo,
+          onDone: () => {
+            if (target && window.location.pathname === path) router.replace(target)
+          },
+          onFinish: () => {
+            trashLocks.current.delete(conv.id)
+            setTrashPending(new Set(trashLocks.current))
+          },
+        })
       } else {
         run([conv.id], patch, { undo })
         if (target) router.replace(target)
@@ -89,7 +101,8 @@ export function useConversationCommands(conv: ConversationDetail | undefined, bo
       },
       markRead: () => run([conv.id], { read: true }),
       toggleSpam: () => apply({ spam: !conv.isSpam }, conv.isSpam ? "Marked as not spam" : "Marked as spam"),
-      toggleTrash: () => { if (!pending) apply({ trash: !conv.isTrash }, conv.isTrash ? "Restored from trash" : "Moved to trash") },
+      trashPending: trashPending.has(conv.id),
+      toggleTrash: () => apply({ trash: !conv.isTrash }, conv.isTrash ? "Restored from trash" : "Moved to trash"),
       deleteForever: () => del.mutate(),
       copyLink: () => {
         void navigator.clipboard.writeText(`${window.location.origin}/w/${slug}/all/${conv.id}`)
@@ -99,7 +112,8 @@ export function useConversationCommands(conv: ConversationDetail | undefined, bo
       back: () => router.push(listHref),
       nextHref,
     }
-  }, [conv, meId, apply, run, router, listHref, del, slug, nextHref, pending])
+  }, [conv, meId, apply, run, router, listHref, del, slug, nextHref, trashPending])
 }
 
 export type ConversationCommands = NonNullable<ReturnType<typeof useConversationCommands>>
+

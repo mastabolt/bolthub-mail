@@ -17,7 +17,6 @@ import {
   Layers,
   PanelLeftClose,
   Plus,
-  Search,
   Send,
   Settings,
   ShieldAlert,
@@ -39,7 +38,6 @@ import { useOrg } from "@/components/app/org-provider"
 import { useChats, useCounts } from "@/hooks/inbox/queries"
 import { inboxUI } from "@/hooks/inbox/store"
 import { usePersistentState } from "@/hooks/inbox/use-persistent-state"
-import { useShortcutLabel } from "@/hooks/inbox/use-hotkeys"
 import { memberName } from "@/lib/inbox/format"
 import type { LabelSummary } from "@/lib/inbox/types"
 import { cn } from "@/lib/utils"
@@ -176,7 +174,6 @@ function labelTree(labels: LabelSummary[]): LabelNode[] {
 }
 
 export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; onCollapse?: () => void }) {
-  const shortcutLabel = useShortcutLabel()
   const { slug, bootstrap, member, meId } = useInbox()
   const [embedded, setEmbedded] = useState(false)
   useEffect(() => { setEmbedded(window.parent !== window) }, [])
@@ -237,25 +234,6 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
           Compose
           {hint("compose") && <Kbd className="ml-auto bg-primary-foreground/15 text-primary-foreground/80 max-lg:hidden">{hint("compose")}</Kbd>}
         </Button>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="outline"
-              size="icon"
-              className="max-lg:size-10"
-              aria-label="Search"
-              onClick={() => {
-                onNavigate?.()
-                inboxUI.set({ paletteOpen: true, paletteQuery: "" })
-              }}
-            >
-              <Search />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>
-            Search <Kbd>{shortcutLabel("mod+k")[0]}</Kbd>
-          </TooltipContent>
-        </Tooltip>
       </div>
 
       <nav aria-label="Mailboxes" className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-2 pb-4">
@@ -468,3 +446,4 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
     </div>
   )
 }
+
