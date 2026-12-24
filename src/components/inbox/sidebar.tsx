@@ -2,9 +2,14 @@
 
 import Link from "next/link"
 import { useParams } from "next/navigation"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import {
   AtSign,
+  ArrowDown,
+  ArrowUp,
+  GripVertical,
+  ListOrdered,
   CalendarClock,
   ChevronRight,
   CircleCheck,
@@ -35,11 +40,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { UserMenu, WorkspaceSwitcher } from "@/components/app/user-menu"
 import { UserAvatar } from "@/components/app/user-avatar"
 import { useOrg } from "@/components/app/org-provider"
-import { useChats, useCounts } from "@/hooks/inbox/queries"
+import { inboxKeys, useChats, useCounts } from "@/hooks/inbox/queries"
+import { api } from "@/lib/api-client"
+import { moveMailbox, orderMailboxes, readMailboxLayout, type MailboxLayout } from "@/lib/inbox/mailbox-layout"
 import { inboxUI } from "@/hooks/inbox/store"
 import { usePersistentState } from "@/hooks/inbox/use-persistent-state"
 import { memberName } from "@/lib/inbox/format"
-import type { LabelSummary } from "@/lib/inbox/types"
+import type { Bootstrap, LabelSummary } from "@/lib/inbox/types"
 import { cn } from "@/lib/utils"
 import { useInbox } from "./inbox-provider"
 import { NotificationsButton } from "./notifications-popover"
@@ -133,10 +140,12 @@ function Section({
   title,
   action,
   children,
+  forceOpen = false,
 }: {
   id: string
   title: string
   action?: React.ReactNode
+  forceOpen?: boolean
   children: React.ReactNode
 }) {
   const [open, setOpen] = usePersistentState(`dispatch:sidebar:${id}`, true)
@@ -146,15 +155,15 @@ function Section({
         <button
           type="button"
           onClick={() => setOpen(!open)}
-          aria-expanded={open}
+          aria-expanded={open || forceOpen}
           className="flex min-w-0 flex-1 items-center gap-1 rounded font-mono text-[10.5px] tracking-wider text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <ChevronRight className={cn("size-3 shrink-0 transition-transform", open && "rotate-90")} />
+          <ChevronRight className={cn("size-3 shrink-0 transition-transform", (open || forceOpen) && "rotate-90")} />
           <span className="truncate">{title}</span>
         </button>
         {action}
       </div>
-      {open && <div className="mt-0.5 flex flex-col gap-px">{children}</div>}
+      {(open || forceOpen) && <div className="mt-0.5 flex flex-col gap-px">{children}</div>}
     </div>
   )
 }
@@ -177,7 +186,8 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
   const { slug, bootstrap, member, meId } = useInbox()
   const [embedded, setEmbedded] = useState(false)
   useEffect(() => { setEmbedded(window.parent !== window) }, [])
-  const { can } = useOrg()
+  const { can, org, impersonating } = useOrg()
+  const qc = useQueryClient()
   const hint = useShortcutHint()
   const params = useParams<{ box?: string; conversationId?: string }>()
   const current = params.box ? decodeURIComponent(params.box) : ""
@@ -188,6 +198,58 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
   const base = `/w/${slug}`
   const tree = useMemo(() => labelTree(bootstrap.labels), [bootstrap.labels])
   const moreActive = MORE.some((m) => m.box === current)
+  const savedLayout = readMailboxLayout(bootstrap.me.preferences, org.id)
+  const [draft, setDraft] = useState<MailboxLayout | null>(null)
+  const [saving, setSaving] = useState(false)
+  const saveLock = useRef(false)
+  const [layoutError, setLayoutError] = useState("")
+  const [dragged, setDragged] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<string | null>(null)
+  const orderedAccounts = orderMailboxes(bootstrap.accounts, (draft ?? savedLayout).accountIds)
+  const startReorder = () => {
+    setLayoutError("")
+    setDraft({ accountIds: orderedAccounts.map((a) => a.id), inboxesFirst: savedLayout.inboxesFirst })
+  }
+  const move = (sourceId: string, targetId: string) => {
+    if (saving) return
+    setDraft((current) => current && ({
+      ...current, accountIds: moveMailbox(orderMailboxes(bootstrap.accounts, current.accountIds).map((a) => a.id), sourceId, targetId),
+    }))
+  }
+  const saveLayout = async () => {
+    if (!draft || saveLock.current) return
+    saveLock.current = true
+    setSaving(true)
+    setLayoutError("")
+    try {
+      await qc.cancelQueries({ queryKey: inboxKeys.bootstrap(slug) })
+      const { layout } = await api.patch<{ layout: MailboxLayout }>(`/api/w/${slug}/mailbox-layout`, {
+        accountIds: orderedAccounts.map((a) => a.id),
+        inboxesFirst: draft.inboxesFirst,
+      })
+      qc.setQueryData<Bootstrap>(inboxKeys.bootstrap(slug), (previous) => {
+        if (!previous) return previous
+        const preferences = previous.me.preferences
+        const all = preferences.mailboxLayoutByWorkspace
+        const layouts = all && typeof all === "object" && !Array.isArray(all) ? all : {}
+        return { ...previous, me: { ...previous.me, preferences: { ...preferences, mailboxLayoutByWorkspace: { ...layouts, [org.id]: layout } } } }
+      })
+      setDraft(null)
+      void qc.invalidateQueries({ queryKey: inboxKeys.bootstrap(slug) })
+    } catch (err) {
+      setLayoutError(err instanceof Error ? err.message : "Could not save mailbox order. Try again.")
+    } finally {
+      saveLock.current = false
+      setSaving(false)
+    }
+  }
+  useEffect(() => {
+    setDraft(null)
+    setLayoutError("")
+    setDragged(null)
+    setDropTarget(null)
+  }, [org.id, meId])
+
 
   const renderLabel = (l: LabelNode, depth: number): React.ReactNode => (
     <div key={l.id}>
@@ -205,6 +267,69 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
       {l.children.map((c) => renderLabel(c, depth + 1))}
     </div>
   )
+
+  const inboxSection = bootstrap.accounts.length > 0 ? (
+          <Section
+            id="inboxes"
+            title="Inboxes"
+            forceOpen={Boolean(draft)}
+            action={<>
+              {!impersonating && !draft && <Button variant="ghost" size="icon-sm" className="size-6 max-lg:size-8" aria-label="Rearrange mailboxes" title="Rearrange mailboxes" onClick={startReorder}><ListOrdered className="size-4" /></Button>}
+              { (can("inboxes.manage") || can("inboxes.connect_personal")) && (
+                <Link
+                  href={`${base}/settings/inboxes`}
+                  onClick={onNavigate}
+                  aria-label="Connect an inbox"
+                  className="flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 outline-none group-hover/section:opacity-100 hover:bg-sidebar-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring max-lg:opacity-100"
+                >
+                  <Plus className="size-3.5" />
+                </Link>
+              )}
+            </>}
+          >
+            {draft ? <>
+              <div className="px-2 py-1 text-xs text-muted-foreground">Drag mailboxes or use the arrows to reorder.</div>
+              {orderedAccounts.map((a, index) => (
+                <div key={a.id} className={cn("flex min-w-0 items-center gap-1 rounded px-1 py-1", dragged === a.id && "opacity-50", dropTarget === a.id && "bg-sidebar-accent ring-1 ring-ring")}
+                  onDragOver={(e) => { if (!dragged || saving) return; e.preventDefault(); setDropTarget(a.id); e.dataTransfer.dropEffect = "move" }}
+                  onDrop={(e) => { e.preventDefault(); if (dragged && !saving) move(dragged, a.id); setDragged(null); setDropTarget(null) }}>
+                  <span draggable={!saving} title={`Drag ${a.name} to reorder`} onDragStart={(e) => { e.dataTransfer.setData("text/plain", a.id); e.dataTransfer.effectAllowed = "move"; setDragged(a.id) }} onDragEnd={() => { setDragged(null); setDropTarget(null) }} className="cursor-grab shrink-0 touch-none p-1 text-muted-foreground"><GripVertical className="size-4" /></span>
+                  <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: a.color }} />
+                  <span className="min-w-0 flex-1 truncate text-[13px]" title={a.name}>{a.name}</span>
+                  <Button variant="ghost" size="icon-sm" className="size-7 max-lg:size-9" disabled={saving || index === 0} aria-label={`Move ${a.name} up`} onClick={() => move(a.id, orderedAccounts[index - 1]!.id)}><ArrowUp /></Button>
+                  <Button variant="ghost" size="icon-sm" className="size-7 max-lg:size-9" disabled={saving || index === orderedAccounts.length - 1} aria-label={`Move ${a.name} down`} onClick={() => move(a.id, orderedAccounts[index + 1]!.id)}><ArrowDown /></Button>
+                </div>
+              ))}
+              <label className="flex items-center gap-2 px-2 py-1.5 text-xs"><input type="checkbox" checked={draft.inboxesFirst} disabled={saving} onChange={(e) => setDraft({ ...draft, inboxesFirst: e.target.checked })} />Show Inboxes above folders</label>
+              {layoutError && <p role="alert" className="px-2 text-xs text-destructive">{layoutError}</p>}
+              <div className="flex gap-1 px-2 py-1"><Button size="sm" className="flex-1" disabled={saving} onClick={() => void saveLayout()}>{saving ? "Saving…" : "Save order"}</Button><Button size="sm" variant="outline" disabled={saving} onClick={() => { setDraft(null); setLayoutError(""); setDragged(null); setDropTarget(null) }}>Cancel</Button></div>
+            </> : orderedAccounts.map((a) => (
+              <NavItem
+                key={a.id}
+                href={`${base}/inbox.${a.id}`}
+                active={current === `inbox.${a.id}`}
+                label={a.name}
+                title={`${a.name} · ${a.email}`}
+                dot={a.color}
+                count={counts[`inbox.${a.id}`]}
+                tone="brand"
+                onNavigate={onNavigate}
+                trailing={
+                  a.status === "error" ? (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <TriangleAlert className="size-3.5 shrink-0 text-destructive" aria-label="Sync error" />
+                      </TooltipTrigger>
+                      <TooltipContent className="max-w-64">{a.lastError || "This inbox has a connection problem."}</TooltipContent>
+                    </Tooltip>
+                  ) : a.isPersonal ? (
+                    <UserRound className="size-3 shrink-0 text-muted-foreground" aria-label="Personal inbox" />
+                  ) : null
+                }
+              />
+            ))}
+          </Section>
+        ) : null
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground">
@@ -237,6 +362,7 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
       </div>
 
       <nav aria-label="Mailboxes" className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+        {savedLayout.inboxesFirst && inboxSection}
         <div className="flex flex-col gap-px">
           {PRIMARY.map((item) => (
             <NavItem
@@ -292,50 +418,7 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
           </Section>
         )}
 
-        {bootstrap.accounts.length > 0 && (
-          <Section
-            id="inboxes"
-            title="Inboxes"
-            action={
-              (can("inboxes.manage") || can("inboxes.connect_personal")) && (
-                <Link
-                  href={`${base}/settings/inboxes`}
-                  onClick={onNavigate}
-                  aria-label="Connect an inbox"
-                  className="flex size-6 items-center justify-center rounded text-muted-foreground opacity-0 outline-none group-hover/section:opacity-100 hover:bg-sidebar-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring max-lg:opacity-100"
-                >
-                  <Plus className="size-3.5" />
-                </Link>
-              )
-            }
-          >
-            {bootstrap.accounts.map((a) => (
-              <NavItem
-                key={a.id}
-                href={`${base}/inbox.${a.id}`}
-                active={current === `inbox.${a.id}`}
-                label={a.name}
-                title={`${a.name} · ${a.email}`}
-                dot={a.color}
-                count={counts[`inbox.${a.id}`]}
-                tone="brand"
-                onNavigate={onNavigate}
-                trailing={
-                  a.status === "error" ? (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <TriangleAlert className="size-3.5 shrink-0 text-destructive" aria-label="Sync error" />
-                      </TooltipTrigger>
-                      <TooltipContent className="max-w-64">{a.lastError || "This inbox has a connection problem."}</TooltipContent>
-                    </Tooltip>
-                  ) : a.isPersonal ? (
-                    <UserRound className="size-3 shrink-0 text-muted-foreground" aria-label="Personal inbox" />
-                  ) : null
-                }
-              />
-            ))}
-          </Section>
-        )}
+        {!savedLayout.inboxesFirst && inboxSection}
 
         {tree.length > 0 && (
           <Section id="labels" title="Labels">
@@ -446,4 +529,5 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
     </div>
   )
 }
+
 

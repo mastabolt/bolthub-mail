@@ -137,6 +137,7 @@ export type UserPreferences = {
     newMessages?: "all" | "assigned" | "none"
   }
   lastOrgSlug?: string
+  mailboxLayoutByWorkspace?: Record<string, { accountIds: string[]; inboxesFirst: boolean }>
 }
 
 /** One row per signed-in device. Sessions are valid for 1 year and can be revoked. */
@@ -1215,3 +1216,4 @@ export type Webhook = typeof webhooks.$inferSelect
 export type ApiKey = typeof apiKeys.$inferSelect
 export type Notification = typeof notifications.$inferSelect
 export type AuditLog = typeof auditLogs.$inferSelect
+
