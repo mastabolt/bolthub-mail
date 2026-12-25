@@ -21,6 +21,7 @@ import { db } from "@/server/db"
 import { getDatabaseUrl } from "@/server/env"
 import { appendSentCopy, claimDueMessages, deliverMessage, recoverStuckSends } from "@/server/mail/send"
 import type { Message } from "@/server/db/schema"
+import { handleMailPush } from "./mail-push"
 import { AccountManager } from "./accounts"
 import { handleDemoSeed, handleNotifyEmail, handleRuleWebhook, handleRulesRun, processJobs, type JobHandler } from "./jobs"
 import { processWebhookDeliveries } from "./webhooks"
@@ -144,6 +145,7 @@ async function main() {
       if (typeof p.messageId === "string") await appendSentCopy(p.messageId, (account, raw) => accounts.appendToSent(account, raw))
     },
     "notify.email": handleNotifyEmail,
+    "notify.push": handleMailPush,
     "rules.run": handleRulesRun,
     "rule.webhook": handleRuleWebhook,
     "demo.seed": handleDemoSeed,

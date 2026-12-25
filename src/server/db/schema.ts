@@ -161,11 +161,20 @@ export const sessions = pgTable(
   (t) => [uniqueIndex("sessions_token_idx").on(t.tokenHash), index("sessions_user_idx").on(t.userId)]
 )
 
-/**
- * External sign-in identities linked to a user (e.g. Microsoft `tid:oid`).
- * After the first link, logins match on the stable subject instead of the
- * (mutable) email address the provider reports.
- */
+/** Opt-in device subscriptions: revoked automatically with the browser session. */
+export const boltmailPushSubscriptions = pgTable(
+  "boltmail_push_subscriptions",
+  {
+    endpointHash: text("endpoint_hash").primaryKey(),
+    endpointEnc: text("endpoint_enc").notNull(),
+    sessionId: uuid("session_id").notNull().references(() => sessions.id, { onDelete: "cascade" }),
+    orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("boltmail_push_org_idx").on(t.orgId), index("boltmail_push_session_idx").on(t.sessionId)]
+)
+
+/** External sign-in identities linked to a user; stable subject, not mutable email. */
 export const userIdentities = pgTable(
   "user_identities",
   {

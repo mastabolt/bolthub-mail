@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { requireOrgPage } from "@/server/authz"
 import { SettingsPage } from "@/components/settings/settings-ui"
+import { MailPushControl } from "@/components/app/mail-push-control"
 import { NotificationsForm } from "@/components/settings/personal/notifications-form"
 
 export const metadata: Metadata = { title: "Notifications" }
@@ -14,8 +15,9 @@ export default async function NotificationsPage({ params }: PageProps<"/w/[slug]
       eyebrow="Personal"
       title="Notifications"
       quiet="— stay in the loop, not in the noise."
-      description="Choose how Dispatch tells you about mentions, assignments and new messages."
+      description="Choose how BoltMail tells you about mentions, assignments and new messages."
     >
+      <MailPushControl slug={slug} settings />
       <NotificationsForm
         slug={ctx.org.slug}
         userEmail={ctx.user.email}

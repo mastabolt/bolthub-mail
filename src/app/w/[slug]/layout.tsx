@@ -4,6 +4,7 @@ import { requireOrgPage } from "@/server/authz"
 import { listUserOrganizations } from "@/server/orgs"
 import { getSettings } from "@/server/settings"
 import { db, schema } from "@/server/db"
+import { MailPushControl } from "@/components/app/mail-push-control"
 import { OrgProvider } from "@/components/app/org-provider"
 
 /**
@@ -76,6 +77,7 @@ export default async function WorkspaceLayout({ children, params }: LayoutProps<
             )}
           </div>
         )}
+        {!ctx.locked && !value.impersonating && <MailPushControl slug={slug} />}
         <div className="min-h-0 flex-1">{children}</div>
       </div>
     </OrgProvider>

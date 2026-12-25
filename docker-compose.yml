@@ -39,6 +39,7 @@ services:
     environment:
       DOMAIN: ${DOMAIN:-${SERVICE_FQDN_APP_3000}}
       WORKER_SHUTDOWN_TIMEOUT_MS: "25000"
+      BOLTHUB_DISPATCH_SSO_SECRET: ${BOLTHUB_DISPATCH_SSO_SECRET:-}
     volumes:
       - dispatch-data:/data
       - dispatch-secrets:/secrets:ro

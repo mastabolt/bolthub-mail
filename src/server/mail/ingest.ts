@@ -5,7 +5,7 @@ import type { Account, Conversation, Message, OrgSettings, Participant } from "@
 import { nextConversationNumber } from "@/server/orgs"
 import { deleteObject, makeStorageKey, putObject } from "@/server/storage"
 import { publish } from "@/server/realtime"
-import { emitWebhook } from "@/server/jobs"
+import { emitWebhook, enqueueJob } from "@/server/jobs"
 import { notify } from "@/server/notifications"
 import { upsertContactsFromParticipants } from "@/server/contacts"
 import { runRules } from "@/server/rules/engine"
@@ -482,6 +482,11 @@ async function runLiveSideEffects(opts: {
     } catch (err) {
       console.error("[ingest] auto-assignment failed", err)
     }
+  }
+
+  // Live inbound only; imported/backfilled and duplicate messages never enqueue alerts.
+  if (direction === "inbound" && !conversation.isSpam && !conversation.isTrash) {
+    await enqueueJob("notify.push", { orgId, conversationId: conversation.id, messageId: message.id }, { maxAttempts: 1 }).catch(() => console.warn("[ingest] push queue unavailable"))
   }
 
   if (replyRecipients.length) {
