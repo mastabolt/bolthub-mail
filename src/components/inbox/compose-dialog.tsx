@@ -10,7 +10,7 @@ import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/compone
 import { Skeleton } from "@/components/ui/skeleton"
 import { useOrg } from "@/components/app/org-provider"
 import { api } from "@/lib/api-client"
-import { parseBox } from "@/lib/inbox/boxes"
+import { boxKey, conversationPath, parseBox } from "@/lib/inbox/boxes"
 import type { DraftInfo } from "@/lib/inbox/types"
 import { inboxUI, useInboxUI } from "@/hooks/inbox/store"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -102,7 +102,13 @@ export function ComposeDialog() {
       onClose={close}
       onSent={(result) => {
         close()
-        router.push(`/w/${slug}/sent/${result.conversationId}`)
+        if (isMobile) {
+          const box = parseBox(params.box)
+          const inboxBox = box?.kind === "account" || box?.kind === "team" ? boxKey(box) : "inbox"
+          router.replace(conversationPath(slug, inboxBox))
+        } else {
+          router.push(conversationPath(slug, "sent", result.conversationId))
+        }
       }}
     />
   )
