@@ -11,6 +11,7 @@ import { useOrg } from "@/components/app/org-provider"
 import { AiAssist } from "@/components/ai/ai-assist"
 import { firstName, memberName, relative } from "@/lib/inbox/format"
 import { purify } from "@/lib/inbox/purify"
+import { hasFormattedSignature, SignatureMarkup } from "@/components/settings/signatures/signature-markup"
 import { renderTemplate } from "@/lib/inbox/templates"
 import type { AccountSummary, AttachmentInfo, DraftInfo, Participant, SendResult } from "@/lib/inbox/types"
 import { cn } from "@/lib/utils"
@@ -236,10 +237,16 @@ export function EmailComposer({
       <div className={cn("min-h-0 flex-1 overflow-y-auto", variant === "inline" && (expanded ? "max-h-[60dvh]" : "max-h-[34dvh]"))}>
         <EditorContent editor={editor} />
         {draft.signatureId && (
-          <div
-            className="mx-3 mb-2 border-t border-dashed pt-2 text-[12.5px] text-muted-foreground [&_img]:max-h-16 [&_p]:my-0"
-            dangerouslySetInnerHTML={{ __html: purify(d.signatureHtml(draft.signatureId).replace(/^<div[^>]*><br>/, "<div>")) }}
-          />
+          hasFormattedSignature(d.signatureHtml(draft.signatureId)) ? (
+            <div className="mx-3 mb-2 border-t border-dashed pt-2">
+              <SignatureMarkup html={d.signatureHtml(draft.signatureId).replace(/^<div[^>]*><br>/, "<div>")} />
+            </div>
+          ) : (
+            <div
+              className="mx-3 mb-2 border-t border-dashed pt-2 text-[12.5px] text-muted-foreground [&_img]:max-h-16 [&_p]:my-0"
+              dangerouslySetInnerHTML={{ __html: purify(d.signatureHtml(draft.signatureId).replace(/^<div[^>]*><br>/, "<div>")) }}
+            />
+          )
         )}
         {draft.mode !== "new" && (
           <p className="px-3 pb-2 text-[11.5px] text-muted-foreground">
