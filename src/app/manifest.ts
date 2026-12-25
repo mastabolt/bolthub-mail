@@ -15,10 +15,10 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#FAF9F5",
     categories: ["productivity", "business"],
     icons: [
-      { src: "/brand/mark.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
-      { src: "/pwa-icon/192", sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: "/pwa-icon/512", sizes: "512x512", type: "image/png", purpose: "any" },
-      { src: "/pwa-icon/maskable", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: "/brand/boltmail-v1/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
+      { src: "/brand/boltmail-v1/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/brand/boltmail-v1/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: "/brand/boltmail-v1/mask-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   }
 }

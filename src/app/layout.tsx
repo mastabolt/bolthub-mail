@@ -20,6 +20,7 @@ export async function generateMetadata(): Promise<Metadata> {
     applicationName: "BoltHub Mail",
     openGraph: { type: "website", siteName: "BoltHub Mail" },
     twitter: { card: "summary_large_image" },
+    icons: { apple: [{ url: "/brand/boltmail-v1/icon-180.png", sizes: "180x180", type: "image/png" }] },
     appleWebApp: { capable: true, title: "BoltHub Mail", statusBarStyle: "default" },
   }
 }
