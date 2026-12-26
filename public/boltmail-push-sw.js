@@ -1,7 +1,13 @@
 /* Notifications only: no fetch interception, cache, offline data or auth tokens. */
+self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 self.addEventListener("push", (event) => {
-  event.waitUntil(self.registration.showNotification("BoltMail", {
-    body: "You have new email.",
+  let preview = null;
+  try { preview = event.data?.json(); } catch { /* Generic fallback. */ }
+  const sender = typeof preview?.sender === "string" ? preview.sender.slice(0, 360) : "";
+  const subject = typeof preview?.subject === "string" ? preview.subject.slice(0, 360) : "";
+  event.waitUntil(self.registration.showNotification(sender || "BoltMail", {
+    body: subject || "You have new email.",
     icon: "/brand/boltmail-v1/icon-192.png",
     badge: "/brand/boltmail-v1/badge-96.png",
   }));

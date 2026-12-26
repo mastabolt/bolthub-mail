@@ -167,6 +167,7 @@ export const boltmailPushSubscriptions = pgTable(
   {
     endpointHash: text("endpoint_hash").primaryKey(),
     endpointEnc: text("endpoint_enc").notNull(),
+    previewKeysEnc: text("preview_keys_enc"),
     sessionId: uuid("session_id").notNull().references(() => sessions.id, { onDelete: "cascade" }),
     orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
     createdAt: createdAt(),

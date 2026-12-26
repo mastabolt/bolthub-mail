@@ -2,6 +2,7 @@ import "server-only"
 import { createECDH, createPrivateKey, sign } from "node:crypto"
 import { hmac } from "@/server/crypto"
 import { getAppUrl } from "@/server/env"
+import { encryptPushPreview, type PushPreviewKeys } from "./push-preview"
 
 /** VAPID (RFC 8292). Stable device subscription key derived from the same
  * persistent master secret shared between app and worker, never exposed. */
@@ -37,9 +38,8 @@ export function validPushEndpoint(endpoint: string): boolean {
   } catch { return false }
 }
 
-/** No mail content is transmitted: a payloadless Web Push wakes the service
- * worker, which shows a generic new-mail alert immediately. */
-export async function sendMailPush(endpoint: string): Promise<number> {
+/** Generic alerts remain payloadless; opted-in preview content is encrypted for the browser. */
+export async function sendMailPush(endpoint: string, preview?: { keys: PushPreviewKeys; sender: string; subject: string }): Promise<number> {
   if (!validPushEndpoint(endpoint)) throw new Error("Unsupported web push endpoint")
   const { publicKey, privateKey } = getKeys()
   const b64 = (x: unknown) => Buffer.from(JSON.stringify(x)).toString("base64url")
@@ -48,9 +48,11 @@ export async function sendMailPush(endpoint: string): Promise<number> {
     sub: new URL(getAppUrl()).origin,
   })
   const signature = sign("sha256", Buffer.from(jwt), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString("base64url")
+  const body = preview ? encryptPushPreview(JSON.stringify({ sender: preview.sender, subject: preview.subject }), preview.keys) : undefined
   const response = await fetch(endpoint, {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(8000),
-    headers: { Authorization: "vapid t=" + jwt + "." + signature + ", k=" + publicKey, TTL: "300", Urgency: "normal" },
+    headers: { Authorization: "vapid t=" + jwt + "." + signature + ", k=" + publicKey, TTL: "300", Urgency: "normal", ...(body ? { "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream" } : {}) },
+    ...(body ? { body: new Uint8Array(body) } : {}),
   })
   await response.body?.cancel().catch(() => {})
   return response.status
