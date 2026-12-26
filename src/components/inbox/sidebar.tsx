@@ -401,25 +401,6 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
             ))}
         </div>
 
-        {bootstrap.teams.length > 0 && (
-          <Section id="teams" title="Teams">
-            {bootstrap.teams
-              .filter((t) => t.isMember || can("conversations.view_all"))
-              .map((t) => (
-                <NavItem
-                  key={t.id}
-                  href={`${base}/team.${t.id}`}
-                  active={current === `team.${t.id}`}
-                  label={t.name}
-                  dot={t.color}
-                  count={counts[`team.${t.id}`]}
-                  tone="brand"
-                  onNavigate={onNavigate}
-                />
-              ))}
-          </Section>
-        )}
-
         {!savedLayout.inboxesFirst && inboxSection}
 
         {tree.length > 0 && (
