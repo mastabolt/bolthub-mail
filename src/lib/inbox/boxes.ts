@@ -12,6 +12,7 @@
  *              - are assigned to me, or
  *              - are followed by me (mentions auto-follow) and unread.
  *  assigned    Open, awake, active conversations assigned to me.
+ *  assigned-others  Open, awake, active conversations assigned to at least one other member (admins only).
  *  mentions    Active conversations in which I was @mentioned in a comment.
  *  starred     Active conversations I starred.
  *  snoozed     Active conversations snoozed until a future time.
@@ -43,6 +44,7 @@
 export const STATIC_BOXES = [
   "inbox",
   "assigned",
+  "assigned-others",
   "mentions",
   "starred",
   "snoozed",
@@ -119,7 +121,7 @@ export function boxKey(box: ParsedBox): string {
 /** Boxes whose status can be switched between open / closed / all. */
 export function supportsStatusFilter(box: ParsedBox): boolean {
   if (box.kind !== "static") return true
-  return box.id === "inbox" || box.id === "assigned" || box.id === "unassigned"
+  return box.id === "inbox" || box.id === "assigned" || box.id === "assigned-others" || box.id === "unassigned"
 }
 
 export function defaultStatus(box: ParsedBox): StatusFilter {
@@ -130,6 +132,7 @@ export function defaultStatus(box: ParsedBox): StatusFilter {
 export const STATIC_BOX_META: Record<StaticBox, { title: string; description: string }> = {
   inbox: { title: "Inbox", description: "Your personal mail, assignments and mentions" },
   assigned: { title: "Assigned to me", description: "Conversations you are responsible for" },
+  "assigned-others": { title: "Assigned to others", description: "Conversations assigned to other teammates" },
   mentions: { title: "Mentions", description: "Conversations where teammates mentioned you" },
   starred: { title: "Starred", description: "Conversations you starred" },
   snoozed: { title: "Snoozed", description: "Conversations that will come back later" },
@@ -146,7 +149,7 @@ export const STATIC_BOX_META: Record<StaticBox, { title: string; description: st
 }
 
 /** Boxes shown with an unread badge in the sidebar. */
-export const COUNTED_BOXES = ["inbox", "assigned", "mentions", "unassigned", "drafts", "scheduled", "chats"] as const
+export const COUNTED_BOXES = ["inbox", "assigned", "assigned-others", "mentions", "unassigned", "drafts", "scheduled", "chats"] as const
 
 export function conversationPath(slug: string, box: string, conversationId?: string | null) {
   return `/w/${slug}/${box}${conversationId ? `/${conversationId}` : ""}`

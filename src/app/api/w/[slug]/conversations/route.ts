@@ -27,6 +27,9 @@ export const GET = route<{ slug: string }>(async (req, { params }) => {
   const q = parseQuery(req, listQuery)
   const box = parseBox(q.box)
   if (!box) throw new ApiError(400, "Unknown mailbox", "invalid_box")
+  if (box.kind === "static" && box.id === "assigned-others" && !ctx.permissions.has("members.manage")) {
+    throw new ApiError(403, "Administrator access required", "forbidden")
+  }
   if (box.kind === "team") {
     const team = await db.query.teams.findFirst({ where: and(eq(schema.teams.id, box.id), eq(schema.teams.orgId, ctx.org.id)), columns: { id: true } })
     if (!team) throw new ApiError(404, "Team not found", "not_found")

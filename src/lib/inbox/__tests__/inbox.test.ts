@@ -48,6 +48,7 @@ function item(overrides: Partial<ConversationListItem> = {}): ConversationListIt
 describe("boxes", () => {
   it("parses static and scoped boxes", () => {
     expect(parseBox("inbox")).toEqual({ kind: "static", id: "inbox" })
+    expect(parseBox("assigned-others")).toEqual({ kind: "static", id: "assigned-others" })
     expect(parseBox(`team.${UUID}`)).toEqual({ kind: "team", id: UUID })
     expect(parseBox(`inbox.${UUID}`)).toEqual({ kind: "account", id: UUID })
     expect(parseBox(`label.${UUID}`)).toEqual({ kind: "label", id: UUID })
@@ -58,6 +59,7 @@ describe("boxes", () => {
 
   it("knows which boxes filter by status", () => {
     expect(supportsStatusFilter({ kind: "static", id: "inbox" })).toBe(true)
+    expect(defaultStatus({ kind: "static", id: "assigned-others" })).toBe("open")
     expect(supportsStatusFilter({ kind: "static", id: "trash" })).toBe(false)
     expect(defaultStatus({ kind: "label", id: UUID })).toBe("all")
     expect(defaultStatus({ kind: "team", id: UUID })).toBe("open")
@@ -117,6 +119,21 @@ describe("optimistic list helpers", () => {
     expect(stillMatches("team.t1", {}, item(), ctx)).toBe(true)
     expect(stillMatches("assigned", {}, applyPatch(item(), { addAssigneeIds: ["me"] }), ctx)).toBe(true)
     expect(stillMatches("unassigned", {}, applyPatch(item(), { addAssigneeIds: ["x"] }), ctx)).toBe(false)
+  })
+
+  it("matches other teammates, including co-assignments, and respects status and email visibility filters", () => {
+    const match = (overrides: Partial<ConversationListItem>) => stillMatches("assigned-others", { status: "open" }, item(overrides), ctx)
+    expect(match({ assigneeIds: ["teammate"] })).toBe(true)
+    expect(match({ assigneeIds: ["me", "teammate"] })).toBe(true)
+    expect(match({ assigneeIds: ["me"] })).toBe(false)
+    expect(match({ assigneeIds: [] })).toBe(false)
+    expect(match({ assigneeIds: ["teammate"], status: "closed" })).toBe(false)
+    expect(match({ assigneeIds: ["teammate"], isTrash: true })).toBe(false)
+    expect(match({ assigneeIds: ["teammate"], isSpam: true })).toBe(false)
+    expect(match({ assigneeIds: ["teammate"], snoozedUntil: new Date(Date.now() + 60_000).toISOString() })).toBe(false)
+    expect(match({ assigneeIds: ["teammate"], kind: "chat" })).toBe(false)
+    expect(match({ assigneeIds: ["teammate"], messageCount: 0 })).toBe(false)
+    expect(stillMatches("assigned-others", { status: "closed" }, item({ assigneeIds: ["teammate"], status: "closed" }), ctx)).toBe(true)
   })
 
   it("computes inverse patches for undo", () => {

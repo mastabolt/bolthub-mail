@@ -32,6 +32,7 @@ import {
   TriangleAlert,
   UserCheck,
   UserRound,
+  Users,
   type LucideIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -55,6 +56,7 @@ import { useShortcutHint } from "./shortcut-hint"
 const PRIMARY: { box: string; label: string; icon: LucideIcon; count?: "unread" | "total" }[] = [
   { box: "inbox", label: "Inbox", icon: Inbox, count: "unread" },
   { box: "assigned", label: "Assigned to me", icon: UserCheck, count: "unread" },
+  { box: "assigned-others", label: "Assigned to others", icon: Users, count: "unread" },
   { box: "mentions", label: "Mentions", icon: AtSign, count: "unread" },
   { box: "starred", label: "Starred", icon: Star },
   { box: "snoozed", label: "Snoozed", icon: Clock },
@@ -364,7 +366,7 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
       <nav aria-label="Mailboxes" className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         {savedLayout.inboxesFirst && inboxSection}
         <div className="flex flex-col gap-px">
-          {PRIMARY.map((item) => (
+          {PRIMARY.filter((item) => item.box !== "assigned-others" || can("members.manage")).map((item) => (
             <NavItem
               key={item.box}
               href={`${base}/${item.box}`}

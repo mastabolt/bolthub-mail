@@ -27,6 +27,7 @@ import { useInbox } from "./inbox-provider"
 export const STATIC_BOX_ICONS: Record<StaticBox, LucideIcon> = {
   inbox: Inbox,
   assigned: UserCheck,
+  "assigned-others": Users,
   mentions: AtSign,
   starred: Star,
   snoozed: Clock,
@@ -45,6 +46,7 @@ export const STATIC_BOX_ICONS: Record<StaticBox, LucideIcon> = {
 const EMPTY: Record<StaticBox, { title: string; description: string }> = {
   inbox: { title: "Inbox zero", description: "You're all caught up. New mail in your personal inboxes, assignments and mentions land here." },
   assigned: { title: "Nothing assigned to you", description: "Conversations assigned to you show up here until they are closed." },
+  "assigned-others": { title: "Nothing assigned to others", description: "Open conversations assigned to other teammates appear here." },
   mentions: { title: "No mentions", description: "When a teammate @mentions you in a comment, the conversation appears here." },
   starred: { title: "No starred conversations", description: "Star important conversations with S to find them quickly." },
   snoozed: { title: "Nothing snoozed", description: "Snooze a conversation with H and it will come back when you need it." },

@@ -7,6 +7,7 @@ import type { AccountSummary, Bootstrap, BoxCounts, ChatSummary, InboxSettings, 
 import {
   activeSql,
   assignedToSql,
+  assignedToOthersSql,
   awakeSql,
   emailSql,
   hasMessagesSql,
@@ -32,6 +33,9 @@ export async function getBoxCounts(ctx: Ctx, scope: InboxScope): Promise<BoxCoun
     .select({
       inbox: sql<number>`count(*) filter (where ${workable} and ${unread} and (${personal} or ${assignedToSql(me)} or ${userFlagSql(me, "following")}))::int`,
       assigned: sql<number>`count(*) filter (where ${workable} and ${unread} and ${assignedToSql(me)})::int`,
+      ...(ctx.permissions.has("members.manage") ? {
+        "assigned-others": sql<number>`count(*) filter (where ${workable} and ${unread} and ${assignedToOthersSql(me)})::int`,
+      } : {}),
       unassigned: sql<number>`count(*) filter (where ${workable} and ${unread} and ${unassignedSql})::int`,
       mentions: sql<number>`count(*) filter (where ${activeSql} and ${unread} and ${mentionedSql(me)})::int`,
       chats: sql<number>`count(*) filter (where ${c.kind} = 'chat' and ${me}::uuid = any(${c.chatMemberIds}) and ${unread})::int`,

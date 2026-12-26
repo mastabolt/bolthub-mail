@@ -90,6 +90,8 @@ export function boxBaseSql(ctx: Ctx, scope: InboxScope, box: ParsedBox): SQL {
           )!
         case "assigned":
           return and(workable, assignedToSql(me))!
+        case "assigned-others":
+          return ctx.permissions.has("members.manage") ? and(workable, assignedToOthersSql(me))! : sql`false`
         case "unassigned":
           return and(workable, unassignedSql)!
         case "mentions":

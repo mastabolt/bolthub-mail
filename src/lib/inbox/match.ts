@@ -22,6 +22,7 @@ export function stillMatches(
 
   if (filters.assignee === "me" && !item.assigneeIds.includes(ctx.meId)) return false
   if (filters.assignee === "none" && item.assigneeIds.length) return false
+  if (filters.assignee === "others" && !item.assigneeIds.some((id) => id !== ctx.meId)) return false
 
   switch (box.kind) {
     case "team": {
@@ -39,6 +40,8 @@ export function stillMatches(
           return workable && (box.id === "inbox" || item.assigneeIds.length === 0)
         case "assigned":
           return workable && item.assigneeIds.includes(ctx.meId)
+        case "assigned-others":
+          return workable && item.kind === "email" && item.messageCount > 0 && item.assigneeIds.some((id) => id !== ctx.meId)
         case "closed":
           return active && item.status === "closed"
         case "all":
