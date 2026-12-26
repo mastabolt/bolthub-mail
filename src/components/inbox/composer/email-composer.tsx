@@ -237,7 +237,7 @@ export function EmailComposer({
         <EditorContent editor={editor} />
         {draft.signatureId && (
           <div
-            className="mx-3 mb-2 border-t border-dashed pt-2 text-[12.5px] text-muted-foreground [&_img]:max-h-16 [&_p]:my-0"
+            className="mx-3 mb-2 border-t border-dashed pt-2 text-[12.5px] text-muted-foreground [&_img]:max-w-full [&_img]:object-contain [&_p]:my-0"
             dangerouslySetInnerHTML={{ __html: purifySignature(d.signatureHtml(draft.signatureId).replace(/^<div[^>]*><br>/, "<div>")) }}
           />
         )}
