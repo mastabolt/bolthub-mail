@@ -29,8 +29,11 @@ RUN --mount=type=cache,id=dispatch-pnpm-store,target=/pnpm/store \
 # build: Next.js standalone output + bundled worker/migrate scripts (dist/)
 # ---------------------------------------------------------------------------
 FROM base AS build
+# Real PostgreSQL regression gate: failure prevents a new runtime image.
+RUN apk add --no-cache postgresql17 postgresql17-client
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+RUN --network=none sh scripts/predeploy-regression.sh
 RUN --mount=type=cache,id=dispatch-next-cache,target=/app/.next/cache \
     pnpm build
 
