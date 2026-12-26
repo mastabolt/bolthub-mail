@@ -11,7 +11,7 @@ import { useSyncExternalStore } from "react"
  * component re-renders in local time. Use it for every date shown in
  * server-rendered UI (server components and SSR'd client components):
  *
- *   <LocalTime date={row.createdAt} />                 // "Sep 27, 2026, 14:03"
+ *   <LocalTime date={row.createdAt} />                 // "Sep 27, 2026, 2:03 PM"
  *   <LocalTime date={row.createdAt} format="date" />   // "Sep 27, 2026"
  *   <LocalTime date={session.lastUsedAt} format="relative" />  // "5 minutes ago"
  *
@@ -52,10 +52,10 @@ function toDate(d: DateLike): Date | null {
 }
 
 const OPTIONS: Record<Exclude<LocalTimeFormat, "relative">, Intl.DateTimeFormatOptions> = {
-  datetime: { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
+  datetime: { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true },
   date: { month: "short", day: "numeric", year: "numeric" },
-  time: { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
-  "weekday-time": { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
+  time: { hour: "numeric", minute: "2-digit", hour12: true },
+  "weekday-time": { weekday: "short", hour: "numeric", minute: "2-digit", hour12: true },
 }
 
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [

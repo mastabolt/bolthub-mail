@@ -3,7 +3,7 @@ import { boxKey, defaultStatus, parseBox, supportsStatusFilter } from "../boxes"
 import { parseSearch, hasSearchCriteria } from "../search-query"
 import { renderTemplate } from "../templates"
 import { applyPatch, inversePatch, stillMatches } from "../match"
-import { parseAddresses, isEmail } from "../format"
+import { parseAddresses, isEmail, listTime, threadTime, fullTime, untilLabel } from "../format"
 import { replyDefaults, stripSubjectPrefixes } from "../reply"
 import type { AccountSummary, ConversationListItem, ConversationThread, ThreadMessage } from "../types"
 
@@ -205,5 +205,19 @@ describe("reply defaults", () => {
     expect(d.to).toEqual([])
     expect(d.subject).toBe("Fwd: Order problem")
     expect(stripSubjectPrefixes("RE: Fwd: AW: Hi")).toBe("Hi")
+  })
+})
+
+
+describe("12-hour mail timestamps", () => {
+  it("displays midnight, noon and evening in the viewer's timezone", () => {
+    const today = new Date()
+    const at = (hour: number, minute: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate(), hour, minute).toISOString()
+    expect(listTime(at(0, 5))).toBe("12:05 AM")
+    expect(listTime(at(12, 0))).toBe("12:00 PM")
+    expect(listTime(at(20, 29))).toBe("8:29 PM")
+    expect(threadTime(at(20, 29))).toBe("Today 8:29 PM")
+    expect(fullTime(at(20, 29))).toContain("8:29 PM")
+    expect(untilLabel(at(20, 29))).toBe("today 8:29 PM")
   })
 })

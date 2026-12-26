@@ -1,29 +1,29 @@
 import { format, formatDistanceToNowStrict, isThisYear, isToday, isTomorrow, isYesterday } from "date-fns"
 import type { MemberSummary, Participant } from "./types"
 
-/** Compact list timestamp: 14:05 · Yesterday · Mon · 12 Mar · 12 Mar 2024 */
+/** Compact list timestamp: 2:05 PM · Yesterday · Mon · 12 Mar · 12 Mar 2024 */
 export function listTime(iso: string | null | undefined): string {
   if (!iso) return ""
   const d = new Date(iso)
-  if (isToday(d)) return format(d, "HH:mm")
+  if (isToday(d)) return format(d, "h:mm a")
   if (isYesterday(d)) return "Yesterday"
   const days = (Date.now() - d.getTime()) / 86_400_000
   if (days < 6 && days > 0) return format(d, "EEE")
   return isThisYear(d) ? format(d, "d MMM") : format(d, "d MMM yyyy")
 }
 
-/** Timestamp in thread headers: "Today 14:05", "Mon 3 Mar, 09:12" */
+/** Timestamp in thread headers: "Today 2:05 PM", "Mon 3 Mar, 9:12 AM" */
 export function threadTime(iso: string | null | undefined): string {
   if (!iso) return ""
   const d = new Date(iso)
-  if (isToday(d)) return `Today ${format(d, "HH:mm")}`
-  if (isYesterday(d)) return `Yesterday ${format(d, "HH:mm")}`
-  return isThisYear(d) ? format(d, "EEE d MMM, HH:mm") : format(d, "d MMM yyyy, HH:mm")
+  if (isToday(d)) return `Today ${format(d, "h:mm a")}`
+  if (isYesterday(d)) return `Yesterday ${format(d, "h:mm a")}`
+  return isThisYear(d) ? format(d, "EEE d MMM, h:mm a") : format(d, "d MMM yyyy, h:mm a")
 }
 
 export function fullTime(iso: string | null | undefined): string {
   if (!iso) return ""
-  return format(new Date(iso), "EEEE, d MMMM yyyy 'at' HH:mm")
+  return format(new Date(iso), "EEEE, d MMMM yyyy 'at' h:mm a")
 }
 
 export function relative(iso: string | null | undefined): string {
@@ -33,13 +33,13 @@ export function relative(iso: string | null | undefined): string {
   return formatDistanceToNowStrict(d, { addSuffix: true })
 }
 
-/** "until tomorrow 09:00" style snooze label */
+/** "until tomorrow 9:00 AM" style snooze label */
 export function untilLabel(iso: string | null | undefined): string {
   if (!iso) return ""
   const d = new Date(iso)
-  if (isToday(d)) return `today ${format(d, "HH:mm")}`
-  if (isTomorrow(d)) return `tomorrow ${format(d, "HH:mm")}`
-  return isThisYear(d) ? format(d, "EEE d MMM, HH:mm") : format(d, "d MMM yyyy, HH:mm")
+  if (isToday(d)) return `today ${format(d, "h:mm a")}`
+  if (isTomorrow(d)) return `tomorrow ${format(d, "h:mm a")}`
+  return isThisYear(d) ? format(d, "EEE d MMM, h:mm a") : format(d, "d MMM yyyy, h:mm a")
 }
 
 export function participantName(p: Participant | null | undefined): string {
