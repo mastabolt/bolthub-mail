@@ -56,7 +56,7 @@ import { useShortcutHint } from "./shortcut-hint"
 const PRIMARY: { box: string; label: string; icon: LucideIcon; count?: "unread" | "total" }[] = [
   { box: "inbox", label: "Inbox", icon: Inbox, count: "unread" },
   { box: "assigned", label: "Assigned to me", icon: UserCheck, count: "unread" },
-  { box: "assigned-others", label: "Assigned to others", icon: Users, count: "unread" },
+  { box: "assigned-others", label: "Assigned to others", icon: Users, count: "total" },
   { box: "mentions", label: "Mentions", icon: AtSign, count: "unread" },
   { box: "starred", label: "Starred", icon: Star },
   { box: "snoozed", label: "Snoozed", icon: Clock },
@@ -374,7 +374,7 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
               icon={item.icon}
               label={item.label}
               count={item.count ? counts[item.box] : undefined}
-              tone={item.count === "unread" && item.box !== "mentions" ? "brand" : "muted"}
+              tone={(item.count === "unread" && item.box !== "mentions") || item.box === "assigned-others" ? "brand" : "muted"}
               onNavigate={onNavigate}
             />
           ))}

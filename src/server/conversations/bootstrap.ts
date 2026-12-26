@@ -21,7 +21,7 @@ import { visibleWhere, type Ctx, type InboxScope } from "./scope"
 
 const c = schema.conversations
 
-/** Unread counts for sidebar boxes, teams, accounts and labels. */
+/** Sidebar counts: assignments to others and outbox totals; unread counts elsewhere. */
 export async function getBoxCounts(ctx: Ctx, scope: InboxScope): Promise<BoxCounts> {
   const me = ctx.user.id
   const visible = visibleWhere(ctx, scope)
@@ -34,7 +34,7 @@ export async function getBoxCounts(ctx: Ctx, scope: InboxScope): Promise<BoxCoun
       inbox: sql<number>`count(*) filter (where ${workable} and ${unread} and (${personal} or ${assignedToSql(me)} or ${userFlagSql(me, "following")}))::int`,
       assigned: sql<number>`count(*) filter (where ${workable} and ${unread} and ${assignedToSql(me)})::int`,
       ...(ctx.permissions.has("members.manage") ? {
-        "assigned-others": sql<number>`count(*) filter (where ${workable} and ${unread} and ${assignedToOthersSql(me)})::int`,
+        "assigned-others": sql<number>`count(*) filter (where ${workable} and ${assignedToOthersSql(me)})::int`,
       } : {}),
       unassigned: sql<number>`count(*) filter (where ${workable} and ${unread} and ${unassignedSql})::int`,
       mentions: sql<number>`count(*) filter (where ${activeSql} and ${unread} and ${mentionedSql(me)})::int`,

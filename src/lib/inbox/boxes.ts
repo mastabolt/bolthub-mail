@@ -148,7 +148,7 @@ export const STATIC_BOX_META: Record<StaticBox, { title: string; description: st
   search: { title: "Search", description: "Search results" },
 }
 
-/** Boxes shown with an unread badge in the sidebar. */
+/** Boxes shown with a count badge in the sidebar (unread or total). */
 export const COUNTED_BOXES = ["inbox", "assigned", "assigned-others", "mentions", "unassigned", "drafts", "scheduled", "chats"] as const
 
 export function conversationPath(slug: string, box: string, conversationId?: string | null) {
