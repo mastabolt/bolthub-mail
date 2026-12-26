@@ -20,5 +20,5 @@ export MIGRATIONS_DIR=/app/drizzle
 unset BOLTHUB_DISPATCH_SSO_SECRET
 echo '[regression] Applying production migrations to fixture database'
 pnpm db:migrate
-pnpm exec tsx --conditions=react-server --tsconfig tsconfig.json scripts/predeploy-regression.ts
+pnpm exec tsx --require ./scripts/regression-server-only.cjs --tsconfig tsconfig.json scripts/predeploy-regression.ts
 echo '[regression] All required checks passed'
