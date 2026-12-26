@@ -14,6 +14,7 @@ import { createSignature, deleteSignature, updateSignature } from "@/server/work
 import { cn } from "@/lib/utils"
 import { isBlankHtml } from "../responses/text"
 import { SignaturePreview, type PreviewUser } from "./signature-preview"
+import { purifySignature } from "@/lib/inbox/purify"
 
 export type SignatureScope = "personal" | "workspace"
 
@@ -53,6 +54,7 @@ export function SignatureEditor({
   onClose: () => void
 }) {
   const [draft, setDraft] = useState<SignatureDraft>(initialDraft)
+  const [htmlMode, setHtmlMode] = useState(() => /<table\b|\sstyle\s*=/i.test(initialDraft.body))
   const [showErrors, setShowErrors] = useState(false)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const { pending, run, fieldErrors } = useServerAction()
@@ -175,15 +177,32 @@ export function SignatureEditor({
             </FormField>
 
             <FormField label="Signature" error={errors.body}>
-              <RichTextEditor
-                value={draft.body}
-                onChange={(html) => set("body", html)}
-                placeholder="{{user.name}} · {{user.title}}"
-                variables={SIGNATURE_VARIABLES}
-                allowImages
-                minHeight={140}
-                aria-invalid={Boolean(errors.body)}
-              />
+              <div className="mb-2 flex items-center gap-2">
+                <Button type="button" size="sm" variant={htmlMode ? "outline" : "default"}
+                  disabled={htmlMode && /<table\b|\sstyle\s*=/i.test(draft.body)}
+                  onClick={() => setHtmlMode(false)}>Visual editor</Button>
+                <Button type="button" size="sm" variant={htmlMode ? "default" : "outline"}
+                  onClick={() => setHtmlMode(true)}>HTML source</Button>
+              </div>
+              {htmlMode ? (
+                <>
+                  <p className="mb-2 text-xs text-muted-foreground">Paste your HTML email signature here to preserve tables, colors, and inline formatting.</p>
+                  <textarea aria-label="Signature HTML source" value={draft.body}
+                    onChange={(event) => set("body", event.target.value)}
+                    className="min-h-44 w-full rounded-md border bg-background p-3 font-mono text-xs"
+                    spellCheck={false} aria-invalid={Boolean(errors.body)} />
+                </>
+              ) : (
+                <RichTextEditor
+                  value={draft.body}
+                  onChange={(html) => set("body", html)}
+                  placeholder="{{user.name}} · {{user.title}}"
+                  variables={SIGNATURE_VARIABLES}
+                  allowImages
+                  minHeight={140}
+                  aria-invalid={Boolean(errors.body)}
+                />
+              )}
             </FormField>
 
             <FormField
@@ -210,7 +229,11 @@ export function SignatureEditor({
 
             <div className="flex flex-col gap-2">
               <MicroLabel>Preview · as {previewUser.name}</MicroLabel>
-              <SignaturePreview body={draft.body} user={previewUser} />
+              {htmlMode ? (
+                <iframe title="HTML signature preview" sandbox="" referrerPolicy="no-referrer"
+                  className="h-60 w-full rounded-lg border bg-white"
+                  srcDoc={`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"></head><body style="margin:12px;font-family:Verdana,sans-serif;color:#444">${purifySignature(draft.body)}</body></html>`} />
+              ) : <SignaturePreview body={draft.body} user={previewUser} />}
             </div>
           </form>
 

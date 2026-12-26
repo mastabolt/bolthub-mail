@@ -44,7 +44,7 @@ export async function getEditableSignature(ctx: SignatureCtx, id: string): Promi
 }
 
 function cleanBody(html: string) {
-  const body = sanitizeRichText(html)
+  const body = sanitizeRichText(html, { signature: true })
   if (isEmptyRichText(body)) fail("The signature can't be empty.")
   if (body.length > 50_000) fail("The signature is too long.")
   return body

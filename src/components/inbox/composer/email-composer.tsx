@@ -10,7 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useOrg } from "@/components/app/org-provider"
 import { AiAssist } from "@/components/ai/ai-assist"
 import { firstName, memberName, relative } from "@/lib/inbox/format"
-import { purify } from "@/lib/inbox/purify"
+import { purifySignature } from "@/lib/inbox/purify"
 import { renderTemplate } from "@/lib/inbox/templates"
 import type { AccountSummary, AttachmentInfo, DraftInfo, Participant, SendResult } from "@/lib/inbox/types"
 import { cn } from "@/lib/utils"
@@ -238,7 +238,7 @@ export function EmailComposer({
         {draft.signatureId && (
           <div
             className="mx-3 mb-2 border-t border-dashed pt-2 text-[12.5px] text-muted-foreground [&_img]:max-h-16 [&_p]:my-0"
-            dangerouslySetInnerHTML={{ __html: purify(d.signatureHtml(draft.signatureId).replace(/^<div[^>]*><br>/, "<div>")) }}
+            dangerouslySetInnerHTML={{ __html: purifySignature(d.signatureHtml(draft.signatureId).replace(/^<div[^>]*><br>/, "<div>")) }}
           />
         )}
         {draft.mode !== "new" && (
