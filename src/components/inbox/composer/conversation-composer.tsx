@@ -1,7 +1,12 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ChevronDown, FilePen, Forward, MessageSquare, Reply, ReplyAll } from "lucide-react"
+import { ChevronDown, FilePen, Forward, MessageSquare, Reply, ReplyAll, Trash2 } from "lucide-react"
+import { useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
+import { api, ApiClientError } from "@/lib/api-client"
+import { inboxKeys } from "@/hooks/inbox/queries"
+import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer"
 import {
@@ -49,7 +54,10 @@ export function ConversationComposer({
   onOpenComments: () => void
 }) {
   const conv = thread.conversation
-  const { bootstrap, meId, ownAddresses, member } = useInbox()
+  const { slug, bootstrap, meId, ownAddresses, member } = useInbox()
+  const qc = useQueryClient()
+  const [discardTarget, setDiscardTarget] = useState<DraftInfo | null>(null)
+  const [discarding, setDiscarding] = useState(false)
   const hint = useShortcutHint()
   const isMobile = useIsMobile()
   const [email, setEmail] = useState<{ mode: ReplyMode; key: number; draft?: DraftInfo; messageId?: string; carry?: EmailDraftState } | null>(null)
@@ -166,6 +174,43 @@ export function ConversationComposer({
   const coEditors = useMemo(() => viewers.filter((v) => v.composing === "reply" && v.userId !== meId).map((v) => v.userId), [viewers, meId])
   const contact = thread.conversation.participants[0] ?? null
 
+  const discardSavedDraft = async () => {
+    if (!discardTarget || discarding || !canReply) return
+    const target = discardTarget
+    setDiscarding(true)
+    try {
+      try {
+        await api.delete(`/api/w/${slug}/drafts/${target.id}`)
+      } catch (err) {
+        if (!(err instanceof ApiClientError && err.status === 404)) throw err
+      }
+      qc.setQueryData<ConversationThread>(inboxKeys.thread(slug, conv.id), (old) => old ? { ...old, drafts: old.drafts.filter((d) => d.id !== target.id) } : old)
+      void qc.invalidateQueries({ queryKey: inboxKeys.thread(slug, conv.id) })
+      void qc.invalidateQueries({ queryKey: inboxKeys.lists(slug) })
+      void qc.invalidateQueries({ queryKey: inboxKeys.counts(slug) })
+      setDiscardTarget(null)
+      toast.success("Draft discarded")
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not discard the draft")
+    } finally {
+      setDiscarding(false)
+    }
+  }
+  const discardDialog = (
+    <AlertDialog open={!!discardTarget} onOpenChange={(open) => { if (!open && !discarding) setDiscardTarget(null) }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Discard draft?</AlertDialogTitle>
+          <AlertDialogDescription>{discardTarget?.isShared ? "This removes the shared draft for everyone. " : "This removes your unsent draft. "}Existing emails in the conversation will not be deleted.</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={discarding}>Cancel</AlertDialogCancel>
+          <Button variant="destructive" disabled={discarding} onClick={() => void discardSavedDraft()}>{discarding ? "Discarding…" : "Discard draft"}</Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+
   if (conv.kind === "chat") {
     return (
       <div className="shrink-0 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6" data-comment-box>
@@ -240,6 +285,7 @@ export function ConversationComposer({
             Comment{thread.comments.filter(c => !c.deletedAt).length > 0 ? ` (${thread.comments.filter(c => !c.deletedAt).length})` : ""}
           </Button>
           {myDraft && myDraft.mode !== "reply" && canReply && <Button variant="ghost" className="h-11 flex-1 flex-col gap-0.5 px-1 text-[11px]" onClick={() => openEmail("reply", myDraft)}><FilePen className="size-5 text-red-500" />Draft</Button>}
+          {myDraft && canReply && <Button variant="ghost" aria-label="Discard draft" className="h-11 flex-1 flex-col gap-0.5 px-1 text-[11px] text-red-600 dark:text-red-400" onClick={() => setDiscardTarget(myDraft)}><Trash2 className="size-5" />Discard</Button>}
           {mobileActions}
         </div>
         <Drawer open={!!email} onOpenChange={(o) => !o && setEmail(null)} repositionInputs={false}>
@@ -249,6 +295,7 @@ export function ConversationComposer({
             <div className="min-h-0 flex-1">{emailComposer}</div>
           </DrawerContent>
         </Drawer>
+        {discardDialog}
 
       </>
     )
@@ -270,13 +317,17 @@ export function ConversationComposer({
             <Button variant="ghost" size="sm" onClick={() => openEmail("reply_all")}><ReplyAll /> Reply all</Button>
             <Button variant="ghost" size="sm" onClick={() => openEmail("forward")}><Forward /> Forward</Button>
             {myDraft && (
-              <Button variant="outline" size="sm" onClick={() => openEmail("reply", myDraft)} className="border-red-500/30 text-red-600 hover:text-red-600 dark:text-red-400">
-                <FilePen /> {myDraft.authorId === meId ? "Resume draft" : `${firstName(member(myDraft.authorId))}'s draft`}
-              </Button>
+              <>
+                <Button variant="outline" size="sm" onClick={() => openEmail("reply", myDraft)} className="border-red-500/30 text-red-600 hover:text-red-600 dark:text-red-400">
+                  <FilePen /> {myDraft.authorId === meId ? "Resume draft" : `${firstName(member(myDraft.authorId))}'s draft`}
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setDiscardTarget(myDraft)} className="text-red-600 hover:text-red-600 dark:text-red-400"><Trash2 /> Discard draft</Button>
+              </>
             )}
           </div>
         )}
       </div>
+      {discardDialog}
     </div>
   )
 }
