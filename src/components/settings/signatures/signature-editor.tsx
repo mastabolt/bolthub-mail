@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { Globe, Loader2, Trash2, User } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -35,6 +35,73 @@ export type AccountOption = {
   signatureId: string | null
 }
 
+// The sandbox isolates pasted signature CSS from BoltMail's interface. The parent
+// can edit its document, but scripts and navigation outside the frame are disabled.
+function signatureDocument(body: string) {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"></head><body style="margin:12px;font-family:Verdana,sans-serif;color:#444;font-size:14px">${purifySignature(body)}</body></html>`
+}
+
+function FormattedSignatureEditor({ value, onChange }: { value: string; onChange: (html: string) => void }) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  // Keep the original srcDoc stable while typing so the selection is never reset.
+  const [initialDocument] = useState(() => signatureDocument(value))
+  const change = useRef(onChange)
+  change.current = onChange
+
+  const report = () => {
+    const body = frame.current?.contentDocument?.body
+    if (body) change.current(purifySignature(body.innerHTML))
+  }
+
+  const onLoad = () => {
+    const doc = frame.current?.contentDocument
+    if (!doc?.body) return
+    doc.body.contentEditable = "true"
+    doc.body.setAttribute("role", "textbox")
+    doc.body.setAttribute("aria-label", "Formatted signature")
+    doc.body.setAttribute("aria-multiline", "true")
+    doc.body.addEventListener("input", report)
+    // Paste plain text instead of allowing arbitrary clipboard markup into the editor.
+    doc.body.addEventListener("paste", (event) => {
+      event.preventDefault()
+      const text = event.clipboardData?.getData("text/plain") || ""
+      doc.execCommand("insertText", false, text)
+      report()
+    })
+    doc.body.addEventListener("drop", (event) => event.preventDefault())
+    doc.body.addEventListener("click", (event) => {
+      if ((event.target as Element | null)?.closest?.("a")) event.preventDefault()
+    })
+  }
+
+  const addLineAbove = () => {
+    const doc = frame.current?.contentDocument
+    if (!doc?.body) return
+    const line = doc.createElement("p")
+    line.append(doc.createElement("br"))
+    doc.body.prepend(line)
+    doc.body.focus()
+    const range = doc.createRange()
+    range.selectNodeContents(line)
+    range.collapse(true)
+    const selection = doc.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+    report()
+  }
+
+  return (
+    <div className="overflow-hidden rounded-md border">
+      <div className="flex items-center gap-2 border-b p-2">
+        <Button type="button" size="sm" variant="outline" onClick={addLineAbove}>Add line above</Button>
+        <span className="text-xs text-muted-foreground">Click text to edit without changing the layout.</span>
+      </div>
+      <iframe ref={frame} title="Formatted signature visual editor" sandbox="allow-same-origin"
+        referrerPolicy="no-referrer" className="h-64 w-full bg-white" srcDoc={initialDocument} onLoad={onLoad} />
+    </div>
+  )
+}
+
 export function SignatureEditor({
   slug,
   draft: initialDraft,
@@ -54,7 +121,8 @@ export function SignatureEditor({
   onClose: () => void
 }) {
   const [draft, setDraft] = useState<SignatureDraft>(initialDraft)
-  const [htmlMode, setHtmlMode] = useState(() => /<table\b|\sstyle\s*=/i.test(initialDraft.body))
+  const [htmlMode, setHtmlMode] = useState(false)
+  const [formattedVisual, setFormattedVisual] = useState(() => /<table\b|\sstyle\s*=/i.test(initialDraft.body))
   const [showErrors, setShowErrors] = useState(false)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const { pending, run, fieldErrors } = useServerAction()
@@ -179,8 +247,10 @@ export function SignatureEditor({
             <FormField label="Signature" error={errors.body}>
               <div className="mb-2 flex items-center gap-2">
                 <Button type="button" size="sm" variant={htmlMode ? "outline" : "default"}
-                  disabled={htmlMode && /<table\b|\sstyle\s*=/i.test(draft.body)}
-                  onClick={() => setHtmlMode(false)}>Visual editor</Button>
+                  onClick={() => {
+                    if (htmlMode) setFormattedVisual(/<table\b|\sstyle\s*=/i.test(draft.body))
+                    setHtmlMode(false)
+                  }}>Visual editor</Button>
                 <Button type="button" size="sm" variant={htmlMode ? "default" : "outline"}
                   onClick={() => setHtmlMode(true)}>HTML source</Button>
               </div>
@@ -192,6 +262,8 @@ export function SignatureEditor({
                     className="min-h-44 w-full rounded-md border bg-background p-3 font-mono text-xs"
                     spellCheck={false} aria-invalid={Boolean(errors.body)} />
                 </>
+              ) : formattedVisual ? (
+                <FormattedSignatureEditor value={draft.body} onChange={(html) => set("body", html)} />
               ) : (
                 <RichTextEditor
                   value={draft.body}
@@ -229,10 +301,10 @@ export function SignatureEditor({
 
             <div className="flex flex-col gap-2">
               <MicroLabel>Preview · as {previewUser.name}</MicroLabel>
-              {htmlMode ? (
+              {htmlMode || formattedVisual ? (
                 <iframe title="HTML signature preview" sandbox="" referrerPolicy="no-referrer"
                   className="h-60 w-full rounded-lg border bg-white"
-                  srcDoc={`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"></head><body style="margin:12px;font-family:Verdana,sans-serif;color:#444">${purifySignature(draft.body)}</body></html>`} />
+                  srcDoc={signatureDocument(draft.body)} />
               ) : <SignaturePreview body={draft.body} user={previewUser} />}
             </div>
           </form>
