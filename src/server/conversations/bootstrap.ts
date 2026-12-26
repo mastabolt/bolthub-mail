@@ -95,18 +95,20 @@ export async function listChats(ctx: Ctx): Promise<ChatSummary[]> {
       memberIds: c.chatMemberIds,
       // Derive both the preview and author from the same surviving chat comment.
       // The cached conversation snippet is not reliable after edits or deletions.
+      // Use explicit outer-table identifiers: Drizzle strips qualifiers from column
+      // interpolations in single-table SELECT projections, which breaks this subquery.
       createdAt: c.createdAt,
       latestComment: sql<{ authorId: string | null; authorName: string | null; body: string; createdAt: string } | null>`(
         SELECT json_build_object('authorId', cm.author_id, 'authorName', u.name, 'body', cm.body, 'createdAt', cm.created_at)
         FROM comments cm LEFT JOIN users u ON u.id = cm.author_id
-        WHERE cm.conversation_id = ${c.id} AND cm.org_id = ${c.orgId} AND cm.deleted_at IS NULL
+        WHERE cm.conversation_id = "conversations"."id" AND cm.org_id = "conversations"."org_id" AND cm.deleted_at IS NULL
         ORDER BY cm.created_at DESC, cm.id DESC LIMIT 1
       )`,
       unread: sql<boolean>`${unreadSql(me)}`,
     })
     .from(c)
     .where(and(eq(c.orgId, ctx.org.id), eq(c.kind, "chat"), isNull(c.mergedIntoId), sql`${me}::uuid = any(${c.chatMemberIds})`, managed?inArray(c.id,policy!.chatIds):undefined))
-    .orderBy(sql`coalesce((SELECT cm.created_at FROM comments cm WHERE cm.conversation_id = ${c.id} AND cm.org_id = ${c.orgId} AND cm.deleted_at IS NULL ORDER BY cm.created_at DESC, cm.id DESC LIMIT 1), ${c.createdAt}) desc`, c.id)
+    .orderBy(sql`coalesce((SELECT cm.created_at FROM comments cm WHERE cm.conversation_id = "conversations"."id" AND cm.org_id = "conversations"."org_id" AND cm.deleted_at IS NULL ORDER BY cm.created_at DESC, cm.id DESC LIMIT 1), ${c.createdAt}) desc`, c.id)
     .limit(200)
   return rows.map((r) => {
     const latest = r.latestComment
