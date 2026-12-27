@@ -186,7 +186,8 @@ function labelTree(labels: LabelSummary[]): LabelNode[] {
 
 export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; onCollapse?: () => void }) {
   const { slug, bootstrap, member, meId } = useInbox()
-  const [embedded, setEmbedded] = useState(false)
+  const [embedded, setEmbedded] = useState<boolean | null>(null)
+  const [activeChatIds, setActiveChatIds] = useState<string[] | null>(null)
   useEffect(() => { setEmbedded(window.parent !== window) }, [])
   const { can, org, impersonating } = useOrg()
   const qc = useQueryClient()
@@ -196,6 +197,33 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
   const conversationId = params.conversationId
   const { data: counts = bootstrap.counts } = useCounts(slug, bootstrap.counts)
   const { data: chats = bootstrap.chats } = useChats(slug, bootstrap.chats)
+  // Authoritative BoltChat navigation only: intersection, never a grant of access.
+  // Standalone Dispatch retains its own list. The trusted parent supplies IDs only.
+  useEffect(() => {
+    if (!embedded || slug !== "bolthub") return
+    setActiveChatIds(null)
+    const origin = "https://bolthub.net"
+    const receive = (event: MessageEvent) => {
+      if (event.origin !== origin || event.source !== window.parent || event.data?.type !== "bolthub:mail-chat-visibility") return
+      const ids = event.data.ids
+      if (ids !== null && (!Array.isArray(ids) || ids.length > 200 || !ids.every((id: unknown) => typeof id === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)))) return
+      setActiveChatIds(previous => {
+        if (ids === null) return null
+        const next = [...new Set<string>(ids)].sort()
+        return previous && previous.length === next.length && previous.every((id, i) => id === next[i]) ? previous : next
+      })
+    }
+    window.addEventListener("message", receive)
+    window.parent.postMessage({ type: "bolthub:mail-chat-visibility-request" }, origin)
+    return () => window.removeEventListener("message", receive)
+  }, [embedded, slug, meId])
+  useEffect(() => {
+    if (embedded && slug === "bolthub" && activeChatIds !== null) void qc.invalidateQueries({ queryKey: inboxKeys.chats(slug) })
+  }, [activeChatIds, embedded, qc, slug])
+  const chatListReady = embedded !== null && (!embedded || slug !== "bolthub" || activeChatIds !== null)
+  const visibleChats = !chatListReady ? [] : embedded && slug === "bolthub"
+    ? chats.filter(chat => activeChatIds?.includes(chat.id))
+    : chats
   const [showMore, setShowMore] = usePersistentState("dispatch:sidebar:more", false)
   const base = `/w/${slug}`
   const tree = useMemo(() => labelTree(bootstrap.labels), [bootstrap.labels])
@@ -428,8 +456,8 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
             )
           }
         >
-          {chats.length === 0 && <p className="px-2 py-1 text-xs text-muted-foreground">No chats yet.</p>}
-          {chats.slice(0, 30).map((chat) => {
+          {!chatListReady ? <p className="px-2 py-1 text-xs text-muted-foreground">Connecting chats…</p> : visibleChats.length === 0 && <p className="px-2 py-1 text-xs text-muted-foreground">No chats yet.</p>}
+          {visibleChats.slice(0, 30).map((chat) => {
             const other = chat.isDirect ? member(chat.memberIds.find((id) => id !== meId)) : undefined
             const name = chat.isDirect ? memberName(other, "Direct message") : chat.name || "Group chat"
             const active = current === "chats" && conversationId === chat.id
@@ -457,7 +485,7 @@ export function Sidebar({ onNavigate, onCollapse }: { onNavigate?: () => void; o
             )
           })}
         </Section>
-        {slug === "bolthub" && !embedded && (
+        {slug === "bolthub" && embedded === false && (
           <Section id="bolthub-services" title="BoltHub">
             <a href="https://bolthub.net/bolthub/home" className="group/nav flex h-8 min-w-0 items-center gap-2.5 rounded-md px-2 text-[13px] text-sidebar-foreground/80 outline-none hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-ring">
               <Layers className="size-4 shrink-0 text-muted-foreground" />
