@@ -225,7 +225,8 @@ export async function applyConversationPatch(
   }
   for (const w of effects.webhooks) await emitWebhook(ctx.org.id, w.event, w.data, { conversationId: w.conversationId })
   await publishConversations(ctx.org.id, [...effects.publish], me)
-  return { updated, skipped }
+  // Unknown, unauthorized and read-only IDs are all reported as unprocessed; never as a success.
+  return { updated, skipped: [...new Set([...skipped, ...conversationIds.filter(id => !updated.includes(id))])] }
 }
 
 async function markReadNotifications(orgId: string, userId: string, conversationIds: string[]) {

@@ -14,6 +14,8 @@ export type Hotkey = {
   keys: string | string[]
   handler: (e: KeyboardEvent) => void
   allowInInput?: boolean
+  /** Allow non-typing shortcuts inside the actual mail conversation list, not other listboxes. */
+  allowInConversationList?: boolean
   /** Return false to let the event pass through */
   when?: () => boolean
 }
@@ -54,7 +56,7 @@ function isTypingTarget(target: EventTarget | null) {
 
 function inOverlay(target: EventTarget | null) {
   const el = target as HTMLElement | null
-  return !!el?.closest?.('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[data-slot="popover-content"]')
+  return el?.closest?.('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[data-slot="popover-content"]') ?? null
 }
 
 function matchesCombo(combo: string, e: KeyboardEvent) {
@@ -94,7 +96,7 @@ export function useHotkeys(hotkeys: Hotkey[], enabled = true) {
         const list = Array.isArray(hk.keys) ? hk.keys : [hk.keys]
         for (const combo of list) {
           const seq = combo.split(" ")
-          if ((typing || overlay) && !hk.allowInInput) continue
+          if (!hk.allowInInput && (typing || (overlay && !(hk.allowInConversationList && overlay.matches('[data-mail-conversation-list="true"]'))))) continue
           if (seq.length === 2) {
             if (prefix === seq[0] && matchesCombo(seq[1]!, e)) {
               if (hk.when && !hk.when()) continue

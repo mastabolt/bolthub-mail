@@ -93,6 +93,56 @@ async function main() {
   assert.equal(await getThread(mctx, revoked, mail.id), null)
   assert.equal(await getThread(mctx, revoked, chat.id), null)
   console.log("[regression] PASS: managed permissions, private chats, and fail-closed policy revocation")
+  // Trash is recoverable and mailbox-scoped. Exercise the actual mutation and
+  // refreshed list queries on multiple accounts, with read-only and cross-org controls.
+  const { applyConversationPatch } = await import("../src/server/conversations/mutations")
+  const [second, third, readOnly] = await db.insert(schema.accounts).values([
+    { orgId: org.id, name: "Fixture second", email: "second@example.invalid", status: "active" },
+    { orgId: org.id, name: "Fixture third", email: "third@example.invalid", status: "active" },
+    { orgId: org.id, name: "Fixture read-only", email: "readonly@example.invalid", status: "active" },
+  ]).returning()
+  await db.insert(schema.accountAccess).values([
+    { accountId: second.id, userId: user.id, level: "reply" },
+    { accountId: third.id, userId: user.id, level: "manage" },
+    { accountId: readOnly.id, userId: user.id, level: "read" },
+  ])
+  const [secondMail, thirdMail, readOnlyMail] = await db.insert(schema.conversations).values([
+    { orgId: org.id, number: 6, accountId: second.id, subject: "Second fixture email", messageCount: 1 },
+    { orgId: org.id, number: 7, accountId: third.id, subject: "Third fixture email", messageCount: 1 },
+    { orgId: org.id, number: 8, accountId: readOnly.id, subject: "Read-only fixture email", messageCount: 1 },
+  ]).returning()
+  await db.insert(schema.messages).values([secondMail, thirdMail, readOnlyMail].map(c => ({
+    orgId: c.orgId, conversationId: c.id, accountId: c.accountId, direction: "inbound" as const,
+    status: "received" as const, fromEmail: "sender@example.invalid", subject: c.subject, textBody: "Fixture only"
+  })))
+  const trashCtx = { org, user, permissions: new Set([...perms, "conversations.delete"]) }
+  const trashScope = await loadScope(trashCtx)
+  const allowedMail = [mail, secondMail, thirdMail]
+  const single = await applyConversationPatch(trashCtx, trashScope, [mail.id], { trash: true })
+  assert.deepEqual(single.updated, [mail.id])
+  const bulk = await applyConversationPatch(trashCtx, trashScope,
+    [secondMail.id, thirdMail.id, readOnlyMail.id, hiddenMail.id, externalMail.id, chat.id], { trash: true })
+  assert.deepEqual(new Set(bulk.updated), new Set([secondMail.id, thirdMail.id]))
+  assert(bulk.skipped.includes(readOnlyMail.id) && bulk.skipped.includes(chat.id))
+  const fresh = await loadScope(trashCtx)
+  for (const c of allowedMail) {
+    const inbox = await listConversations(trashCtx, fresh, { box: { kind: "account", id: c.accountId! }, filters: {} })
+    assert(!inbox.items.some(item => item.id === c.id), "Trashed mail still in mailbox")
+    const thread = await getThread(trashCtx, fresh, c.id)
+    assert.equal(thread?.conversation.isTrash, true)
+    assert.equal(thread?.messages.length, 1, "Trash destroyed the original message")
+  }
+  const trash = await listConversations(trashCtx, fresh, { box: { kind: "static", id: "trash" }, filters: {} })
+  assert.deepEqual(new Set(trash.items.map(c => c.id)), new Set(allowedMail.map(c => c.id)))
+  assert.equal((await getThread(trashCtx, fresh, readOnlyMail.id))?.conversation.isTrash, false)
+  assert.equal((await getThread(trashCtx, fresh, chat.id))?.conversation.isTrash, false)
+  await assert.rejects(applyConversationPatch(ctx, await loadScope(ctx), [mail.id], { trash: false }), /permission/i)
+  await applyConversationPatch(trashCtx, fresh, allowedMail.map(c => c.id), { trash: false })
+  for (const c of allowedMail) {
+    const inbox = await listConversations(trashCtx, await loadScope(trashCtx), { box: { kind: "account", id: c.accountId! }, filters: {} })
+    assert(inbox.items.some(item => item.id === c.id), "Restored mail missing from original mailbox")
+  }
+  console.log("[regression] PASS: single and bulk Trash moves across three mailboxes, persistence, restore, and permission boundaries")
   await db.$client.end()
 }
 

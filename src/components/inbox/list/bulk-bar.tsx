@@ -19,6 +19,7 @@ import {
   Users,
   X,
   ArchiveRestore,
+  LoaderCircle,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -50,11 +51,11 @@ import { useConversationActions } from "@/hooks/inbox/use-conversation-actions"
 import { useInbox } from "../inbox-provider"
 import { AssigneePicker, LabelPicker, SnoozePicker, TeamPicker } from "../pickers"
 
-function IconAction({ label, onClick, children }: { label: string; onClick?: () => void; children: React.ReactNode }) {
+function IconAction({ label, onClick, children, disabled }: { label: string; onClick?: () => void; children: React.ReactNode; disabled?: boolean }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon-sm" className="max-md:size-10" aria-label={label} onClick={onClick}>
+        <Button variant="ghost" size="icon-sm" className="max-md:size-10" aria-label={label} onClick={onClick} disabled={disabled}>
           {children}
         </Button>
       </TooltipTrigger>
@@ -64,7 +65,7 @@ function IconAction({ label, onClick, children }: { label: string; onClick?: () 
 }
 
 /** Bulk actions for the selected conversations (replaces the list header). */
-export function BulkBar({ box, items, allSelected, onSelectAll }: { box: string; items: ConversationListItem[]; allSelected: boolean; onSelectAll: () => void }) {
+export function BulkBar({ box, items, allSelected, onSelectAll, trashSelected, trashPending }: { box: string; items: ConversationListItem[]; allSelected: boolean; onSelectAll: () => void; trashSelected: () => void; trashPending: boolean }) {
   const { slug, bootstrap } = useInbox()
   const { can } = useOrg()
   const qc = useQueryClient()
@@ -80,6 +81,7 @@ export function BulkBar({ box, items, allSelected, onSelectAll }: { box: string;
   const allStarred = items.every((i) => i.starred)
   const inTrash = box === "trash"
   const inSpam = box === "spam"
+  const canTrash = can("conversations.delete") && items.some(i => i.kind === "email" && !i.isTrash)
 
   const assignedAll = items.length ? items[0]!.assigneeIds.filter((u) => items.every((i) => i.assigneeIds.includes(u))) : []
   const assignedSome = [...new Set(items.flatMap((i) => i.assigneeIds))].filter((u) => !assignedAll.includes(u))
@@ -107,6 +109,11 @@ export function BulkBar({ box, items, allSelected, onSelectAll }: { box: string;
       />
       <span className="mr-auto truncate text-[13px] font-medium tabular-nums">{n} selected</span>
 
+      {canTrash && !inTrash && (
+        <IconAction label={trashPending ? "Updating Trash…" : "Delete selected (move to Trash)"} disabled={trashPending} onClick={trashSelected}>
+          {trashPending ? <LoaderCircle className="animate-spin" /> : <Trash2 />}
+        </IconAction>
+      )}
       {!inTrash && (
         <IconAction
           label={allClosed ? "Reopen" : "Close"}
@@ -159,13 +166,11 @@ export function BulkBar({ box, items, allSelected, onSelectAll }: { box: string;
           </Button>
         </SnoozePicker>
       )}
-      {inTrash && (
+      {inTrash && can("conversations.delete") && (
         <IconAction
           label="Restore"
-          onClick={() => {
-            run(ids, { trash: false }, { undo: `${pluralize(n, "conversation")} restored` })
-            done()
-          }}
+          disabled={trashPending}
+          onClick={trashSelected}
         >
           <ArchiveRestore />
         </IconAction>
@@ -207,8 +212,8 @@ export function BulkBar({ box, items, allSelected, onSelectAll }: { box: string;
               {inSpam ? <ShieldCheck /> : <ShieldAlert />} {inSpam ? "Not spam" : "Mark as spam"}
             </DropdownMenuItem>
           )}
-          {can("conversations.delete") && !inTrash && (
-            <DropdownMenuItem variant="destructive" onSelect={() => (run(ids, { trash: true }, { undo: `${pluralize(n, "conversation")} moved to trash` }), done())}>
+          {canTrash && !inTrash && (
+            <DropdownMenuItem variant="destructive" disabled={trashPending} onSelect={trashSelected}>
               <Trash2 /> Move to trash
             </DropdownMenuItem>
           )}

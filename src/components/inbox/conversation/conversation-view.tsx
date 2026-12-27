@@ -133,7 +133,7 @@ export function ConversationView({ id, box }: { id: string; box: string }) {
   const canTrash = writable && can("conversations.delete") && !conv?.isTrash
   // Delete always moves the open email to Trash, even when optional shortcuts are off.
   // Never restore or permanently delete a conversation with this key.
-  useHotkeys([{ keys: "Delete", when: () => canTrash && !document.querySelector('[role="dialog"][data-state="open"],[role="alertdialog"][data-state="open"]'), handler: e => { if (!e.repeat && !e.shiftKey) cmd?.toggleTrash() } }], !!conv)
+  useHotkeys([{ keys: "Delete", allowInConversationList: true, when: () => canTrash && !inboxUI.get().selected.size && !document.querySelector('[role="dialog"][data-state="open"],[role="alertdialog"][data-state="open"]'), handler: e => { if (!e.repeat && !e.shiftKey) cmd?.toggleTrash() } }], !!conv)
   const k = (action: ShortcutAction) => keysFor(shortcutScheme, action)
   useHotkeys(
     [
@@ -148,7 +148,7 @@ export function ConversationView({ id, box }: { id: string; box: string }) {
       { keys: k("mute"), handler: () => cmd?.toggleMute() },
       { keys: k("markRead"), handler: () => cmd?.markRead() },
       { keys: k("markUnread"), handler: () => cmd?.markUnread() },
-      { keys: k("trash").filter(key => key !== "Delete"), when: () => writable && can("conversations.delete"), handler: () => cmd?.toggleTrash() },
+      { keys: k("trash").filter(key => key !== "Delete"), when: () => writable && can("conversations.delete") && !inboxUI.get().selected.size, handler: () => cmd?.toggleTrash() },
       { keys: k("spam"), when: () => writable, handler: () => cmd?.toggleSpam() },
       { keys: k("reply"), when: () => writable, handler: () => inboxUI.openComposer(id, "reply") },
       { keys: k("replyAll"), when: () => writable, handler: () => inboxUI.openComposer(id, "reply_all") },

@@ -1,8 +1,9 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
 import { ArrowDownUp, Check, ListFilter, Plus, RefreshCw, Search, SearchX, SquarePen } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -140,6 +141,41 @@ export function ConversationList({ box }: { box: string }) {
   )
 
   const { run } = useConversationActions()
+  const trashLock = useRef(false)
+  const [trashPending, setTrashPending] = useState(false)
+  const trashSelected = useCallback((allowCursor = false) => {
+    if (trashLock.current || !can("conversations.delete")) return
+    const state = inboxUI.get()
+    const targetIds = state.selected.size ? [...state.selected] : allowCursor && !openId && state.cursorId ? [state.cursorId] : []
+    const restore = box === "trash"
+    const targets = items.filter(item => targetIds.includes(item.id) && item.kind === "email" && item.isTrash === restore)
+    if (!targets.length) return
+    if (targets.length > 500) { toast.error("Select up to 500 conversations at a time."); return }
+    trashLock.current = true
+    setTrashPending(true)
+    run(targets.map(item => item.id), { trash: !restore }, {
+      undo: `${targets.length} conversation${targets.length === 1 ? "" : "s"} ${restore ? "restored" : "moved to trash"}`,
+      onDone: updated => {
+        const current = inboxUI.get()
+        if (current.listBox !== box) return
+        inboxUI.set({ selected: new Set([...current.selected].filter(id => !updated.includes(id))),
+          ...(current.cursorId && updated.includes(current.cursorId) ? { cursorId: null, anchorId: null } : {}) })
+        if (openId && updated.includes(openId) && window.location.pathname === `/w/${slug}/${box}/${openId}`) {
+          router.replace(`/w/${slug}/${box}${isSearch ? `?q=${encodeURIComponent(q)}` : ""}`)
+        }
+      },
+      onFinish: () => { trashLock.current = false; setTrashPending(false) },
+    })
+  }, [can, box, openId, items, run, slug, router, isSearch, q])
+
+  // Delete targets checked rows (or the keyboard cursor when no email is open).
+  // It never restores or permanently deletes and works independently of optional shortcuts.
+  useHotkeys([{ keys: "Delete", allowInConversationList: true,
+    when: () => box !== "trash" && can("conversations.delete") &&
+      (inboxUI.get().selected.size > 0 || (!openId && !!inboxUI.get().cursorId)) &&
+      !document.querySelector('[role="dialog"][data-state="open"],[role="alertdialog"][data-state="open"]'),
+    handler: e => { if (!e.shiftKey && !e.repeat) trashSelected(true) },
+  }], !isChats)
   const onSwipe = useCallback(
     (item: ConversationListItem, dir: "right" | "left") => {
       if (item.kind === "chat") return
@@ -219,7 +255,7 @@ export function ConversationList({ box }: { box: string }) {
     <div className="relative flex h-full min-h-0 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-1 border-b px-2 pt-[env(safe-area-inset-top)] md:px-3">
         {selectionMode ? (
-          <BulkBar box={box} items={selectedItems} allSelected={allSelected} onSelectAll={() => inboxUI.set({ selected: new Set(ids) })} />
+          <BulkBar box={box} items={selectedItems} allSelected={allSelected} onSelectAll={() => inboxUI.set({ selected: new Set(ids) })} trashSelected={() => trashSelected()} trashPending={trashPending} />
         ) : (
           <>
             <MobileNavButton />
@@ -313,7 +349,7 @@ export function ConversationList({ box }: { box: string }) {
         )}
       </header>
 
-      <div ref={scroller} role="listbox" aria-label={info.title} aria-multiselectable className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div ref={scroller} role="listbox" data-mail-conversation-list="true" aria-label={info.title} aria-multiselectable className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {list.isPending && list.fetchStatus !== "idle" && Array.from({ length: 8 }, (_, i) => <RowSkeleton key={i} />)}
 
         {list.isError && (
