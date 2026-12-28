@@ -11,7 +11,7 @@ import { inboxUI, useInboxUI } from "@/hooks/inbox/store"
 import { useHotkeys } from "@/hooks/inbox/use-hotkeys"
 import { usePersistentState } from "@/hooks/inbox/use-persistent-state"
 import { useRealtime } from "@/hooks/inbox/use-realtime"
-import { api } from "@/lib/api-client"
+import { api, ApiClientError } from "@/lib/api-client"
 import { toast } from "sonner"
 import type { DraftInfo } from "@/lib/inbox/types"
 import { parseAddresses } from "@/lib/inbox/format"
@@ -193,12 +193,20 @@ function ComposeFromUrl() {
       if (!active) return
       if (info.mode === "new") inboxUI.openCompose({ draftId: info.id })
       else inboxUI.openComposer(info.conversationId, info.mode, { draft: info })
-    }).catch(() => { if (active) toast.error("This draft is no longer available to you") }).finally(() => {
+    }).catch(err => {
+      if (!active) return
+      if (err instanceof ApiClientError && (err.status === 403 || err.status === 404)) {
+        toast.info("The draft was sent, discarded, or is no longer shared with you. The email conversation is open.")
+      } else {
+        toast.error("Could not open the shared draft. Please retry the notification.")
+      }
+    }).finally(() => {
       if (!active) return
       const next = new URLSearchParams(params.toString())
       next.delete("draft")
       const qs = next.toString()
-      router.replace(`${pathname}${qs ? `?${qs}` : ""}`, { scroll: false })
+      // Do not trigger a second route transition that can remount the open composer.
+      window.history.replaceState(window.history.state, "", `${pathname}${qs ? `?${qs}` : ""}`)
     })
     return () => { active = false }
   }, [draftId, slug, params, pathname, router])

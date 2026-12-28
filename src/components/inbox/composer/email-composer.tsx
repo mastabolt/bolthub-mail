@@ -162,7 +162,7 @@ export function EmailComposer({
   const editorsLabel = useMemo(() => {
     const names = coEditors.filter((id) => id !== meId).map((id) => firstName(member(id)))
     if (!names.length) return null
-    return `${names.join(", ")} ${names.length === 1 ? "is" : "are"} also writing`
+    return `${names.join(", ")} ${names.length === 1 ? "is" : "are"} writing a reply`
   }, [coEditors, meId, member])
   const lastEditor = draft.isShared && serverDraft?.lastEditedBy && serverDraft.lastEditedBy !== meId ? member(serverDraft.lastEditedBy) : undefined
   const canSend = !d.sending && !uploads.uploading && !d.conflict
@@ -187,8 +187,8 @@ export function EmailComposer({
             onChange={(accountId, fromEmail) => update({ accountId, fromEmail }, { touch: false })}
           />
         </div>
-        {editorsLabel && (
-          <span className="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-700 dark:text-amber-300">
+        {editorsLabel && !draft.isShared && (
+          <span role="status" className="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-700 dark:text-amber-300">
             <span className="size-1.5 animate-pulse rounded-full bg-amber-500" /> {editorsLabel}
           </span>
         )}
@@ -230,6 +230,10 @@ export function EmailComposer({
         </Button>
       </div>
 
+      {draft.isShared && editorsLabel && <div role="status" aria-live="polite" className="flex shrink-0 items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+        <span aria-hidden="true" className="size-2 shrink-0 animate-pulse rounded-full bg-amber-500" />
+        <span><strong>{editorsLabel}.</strong> Coordinate before editing; your changes are protected if the draft changes.</span>
+      </div>}
       {d.conflict && <div className="border-b bg-amber-50 p-3 text-sm text-amber-950">
         <strong>Someone else edited this draft. Your changes are not saved yet.</strong>
         <details className="mt-1"><summary>Review their saved version</summary><div className="max-h-32 overflow-auto border p-2" dangerouslySetInnerHTML={{ __html: purify(d.conflict.html) }}/></details>

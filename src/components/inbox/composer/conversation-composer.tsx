@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ChevronDown, FilePen, Forward, MessageSquare, Reply, ReplyAll, Trash2 } from "lucide-react"
 import { useQueryClient } from "@tanstack/react-query"
+import { usePathname } from "next/navigation"
 import { toast } from "sonner"
 import { api, ApiClientError } from "@/lib/api-client"
 import { inboxKeys } from "@/hooks/inbox/queries"
@@ -56,6 +57,8 @@ export function ConversationComposer({
   const conv = thread.conversation
   const { slug, bootstrap, meId, ownAddresses, member } = useInbox()
   const qc = useQueryClient()
+  const pathname = usePathname()
+  const autoOpenedDraftPath = useRef<string | null>(null)
   const [discardTarget, setDiscardTarget] = useState<DraftInfo | null>(null)
   const [discarding, setDiscarding] = useState(false)
   const hint = useShortcutHint()
@@ -88,6 +91,23 @@ export function ConversationComposer({
     const draft = resume ?? thread.drafts.find((d) => d.authorId === meId && d.mode === mode) ?? thread.drafts.find((d) => d.isShared && d.mode === mode)
     setEmail((prev) => ({ mode: draft?.mode === "new" ? "reply" : ((draft?.mode as ReplyMode) ?? mode), key: (prev?.key ?? 0) + 1, draft }))
   }
+
+  // Opening a single shared draft from the Drafts list should resume it, not
+  // require a second click. Explicit notification deep links keep precedence.
+  useEffect(() => {
+    if (pathname !== `/w/${slug}/drafts/${conv.id}`) {
+      autoOpenedDraftPath.current = null
+      return
+    }
+    if (!canReply || autoOpenedDraftPath.current === pathname) return
+    autoOpenedDraftPath.current = pathname
+    if (new URLSearchParams(window.location.search).has("draft") || email || inboxUI.get().composer?.conversationId === conv.id) return
+    const drafts = thread.drafts.filter(d => d.isShared && d.authorId !== meId && d.mode !== "new")
+    if (drafts.length === 1 && thread.drafts.length === 1) {
+      const draft = drafts[0]!
+      setEmail({ mode: draft.mode as ReplyMode, key: Date.now(), draft })
+    }
+  }, [pathname, slug, conv.id, canReply, thread.drafts, meId, email])
 
   // Keyboard / external commands (r, a, f, c; undo send re-opens the draft).
   const command = useInboxUI((s) => (s.composer?.conversationId === conv.id ? s.composer : null))
