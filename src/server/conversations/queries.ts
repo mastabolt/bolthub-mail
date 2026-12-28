@@ -2,6 +2,7 @@ import "server-only"
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm"
 import { db, schema } from "@/server/db"
 import { getViewers } from "@/server/realtime"
+import { canAccessDraft, draftCollaboratorIds, DRAFT_COLLABORATORS } from "@/lib/inbox/draft-sharing"
 import { ApiError } from "@/server/api"
 import { parseSearch, hasSearchCriteria } from "@/lib/inbox/search-query"
 import type { ListFilters, ParsedBox } from "@/lib/inbox/boxes"
@@ -58,7 +59,7 @@ function listColumns(me: string) {
     state: sql<{ starred: boolean; pinned: boolean; following: boolean; muted: boolean } | null>`(select json_build_object('starred', s.starred, 'pinned', s.pinned, 'following', s.following, 'muted', s.muted) from conversation_user_state s where s.conversation_id = ${CONV_ID} and s.user_id = ${me})`,
     assigneeIds: sql<string[]>`coalesce((select array_agg(ca.user_id::text order by ca.created_at) from conversation_assignees ca where ca.conversation_id = ${CONV_ID}), '{}')`,
     labelIds: sql<string[]>`coalesce((select array_agg(cl.label_id::text order by l.position, l.name) from conversation_labels cl join labels l on l.id = cl.label_id where cl.conversation_id = ${CONV_ID} and (l.visibility = 'shared' or l.owner_user_id = ${me})), '{}')`,
-    hasDraft: sql<boolean>`exists (select 1 from messages m where m.conversation_id = ${CONV_ID} and m.status = 'draft' and (m.author_id = ${me} or m.is_shared_draft = true))`,
+    hasDraft: sql<boolean>`exists (select 1 from messages m where m.conversation_id = ${CONV_ID} and m.status = 'draft' and (m.author_id = ${me} or (m.is_shared_draft = true and (m.headers ->> ${DRAFT_COLLABORATORS} is null or ${me} = any(string_to_array(m.headers ->> ${DRAFT_COLLABORATORS}, ','))))))`,
     hasScheduled: sql<boolean>`exists (select 1 from messages m where m.conversation_id = ${CONV_ID} and m.status = 'scheduled')`,
     last: sql<{ name: string | null; email: string; direction: "inbound" | "outbound" } | null>`(select json_build_object('name', m.from_name, 'email', m.from_email, 'direction', m.direction) from messages m where m.conversation_id = ${CONV_ID} and m.status <> 'draft' order by coalesce(m.received_at, m.sent_at, m.send_at, m.created_at) desc limit 1)`,
   }
@@ -242,6 +243,7 @@ export function toDraftInfo(slug: string, m: typeof schema.messages.$inferSelect
     conversationId: m.conversationId,
     authorId: m.authorId,
     isShared: m.isSharedDraft,
+    collaboratorIds: draftCollaboratorIds(m),
     version: m.draftVersion,
     lastEditedBy: m.lastEditedBy,
     updatedAt: m.updatedAt.toISOString(),
@@ -266,7 +268,7 @@ export async function getThread(ctx: Ctx, scope: InboxScope, id: string): Promis
   const [conv] = await db.select().from(c).where(eq(c.id, id)).limit(1)
   if (!conv) return null
 
-  const [msgs, comments, events] = await Promise.all([
+  const [rawMsgs, comments, events] = await Promise.all([
     db
       .select()
       .from(schema.messages)
@@ -295,6 +297,7 @@ export async function getThread(ctx: Ctx, scope: InboxScope, id: string): Promis
       .then((rows) => rows.reverse()),
   ])
 
+  const msgs = rawMsgs.filter(m => m.status !== "draft" || canAccessDraft(m, me, levelFor(ctx, scope, conv) !== "read" && !!m.accountId && !!scope.access.get(m.accountId) && scope.access.get(m.accountId) !== "read"))
   const messageIds = msgs.map((m) => m.id)
   const commentIds = comments.map((cm) => cm.id)
   const [atts, reactions] = await Promise.all([

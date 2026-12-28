@@ -5,7 +5,9 @@ import { Maximize2, Minimize2, Trash2, Users, X } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Toggle } from "@/components/ui/toggle"
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { api } from "@/lib/api-client"
+import { purify } from "@/lib/inbox/purify"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useOrg } from "@/components/app/org-provider"
 import { AiAssist } from "@/components/ai/ai-assist"
@@ -100,6 +102,36 @@ export function EmailComposer({
     },
   })
   const { draft, update, syncRemote } = d
+  const [sharing, setSharing] = useState(false)
+  const [shareBusy, setShareBusy] = useState(false)
+  const [eligible, setEligible] = useState<string[]>([])
+  const [selected, setSelected] = useState<string[]>([])
+  const [search, setSearch] = useState("")
+  const owner = draft.authorId ?? serverDraft?.authorId ?? meId
+  const shareLabel = draft.isShared ? draft.collaboratorIds?.length ? `Shared with ${draft.collaboratorIds.map(id => firstName(member(id))).join(", ")}` : "Shared with team" : "Share"
+  const openSharing = async () => {
+    setShareBusy(true)
+    try {
+      const saved = await d.ensureSaved()
+      const result = await api.get<{ userIds: string[] }>(`/api/w/${slug}/drafts/${saved.id}/sharing`)
+      setEligible(result.userIds)
+      setSelected(saved.collaboratorIds ?? [])
+      setSearch("")
+      setSharing(true)
+    } catch (err) { toast.error(err instanceof Error ? err.message : "Could not load collaborators") }
+    finally { setShareBusy(false) }
+  }
+  const saveSharing = async () => {
+    setShareBusy(true)
+    try {
+      const saved = await d.ensureSaved()
+      const info = await api.put<DraftInfo>(`/api/w/${slug}/drafts/${saved.id}/sharing`, { userIds: selected, version: saved.version })
+      syncRemote(info)
+      setSharing(false)
+      toast.success(selected.length ? "Draft sharing updated" : "Draft is private")
+    } catch (err) { toast.error(err instanceof Error ? err.message : "Could not share draft") }
+    finally { setShareBusy(false) }
+  }
 
   useEffect(() => syncRemote(serverDraft), [serverDraft, syncRemote])
   useEffect(() => onDraftChange?.(draft), [draft, onDraftChange])
@@ -132,7 +164,7 @@ export function EmailComposer({
     return `${names.join(", ")} ${names.length === 1 ? "is" : "are"} also writing`
   }, [coEditors, meId, member])
   const lastEditor = draft.isShared && serverDraft?.lastEditedBy && serverDraft.lastEditedBy !== meId ? member(serverDraft.lastEditedBy) : undefined
-  const canSend = !d.sending && !uploads.uploading
+  const canSend = !d.sending && !uploads.uploading && !d.conflict
 
   return (
     <div
@@ -159,25 +191,25 @@ export function EmailComposer({
             <span className="size-1.5 animate-pulse rounded-full bg-amber-500" /> {editorsLabel}
           </span>
         )}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Toggle
-              size="sm"
-              pressed={draft.isShared}
-              onPressedChange={(v) => {
-                if (draft.id && serverDraft && serverDraft.authorId !== meId) return
-                update({ isShared: v })
-                toast(v ? "Draft shared with teammates" : "Draft is private again")
-              }}
-              aria-label="Share draft with teammates"
-              className="h-7 gap-1 px-2 text-xs"
-            >
-              <Users className="size-3.5" />
-              <span className="max-sm:hidden">{draft.isShared ? "Shared" : "Share"}</span>
-            </Toggle>
-          </TooltipTrigger>
-          <TooltipContent>Shared drafts can be edited by teammates</TooltipContent>
-        </Tooltip>
+        <Button variant="ghost" size="sm" disabled={shareBusy || owner !== meId || !!d.conflict} onClick={() => void openSharing()} aria-label={shareLabel} className="h-7 max-w-48 gap-1 px-2 text-xs">
+          <Users className="size-3.5" /> <span className="truncate">{shareLabel}</span>
+        </Button>
+        <Dialog open={sharing} onOpenChange={open => { if (!shareBusy) setSharing(open) }}>
+          <DialogContent className="max-w-md">
+            <DialogTitle>Share draft</DialogTitle>
+            <DialogDescription>Choose teammates who can edit this draft. They will receive a notification. No email will be sent.</DialogDescription>
+            <Input placeholder="Search teammates…" value={search} onChange={e => setSearch(e.target.value)} />
+            <div className="max-h-64 overflow-auto space-y-1">
+              {eligible.filter(id => { const m = member(id); return (m?.name || m?.email || "").toLowerCase().includes(search.toLowerCase()) }).map(id => <label key={id} className="flex items-center gap-3 rounded border px-3 py-2 cursor-pointer">
+                <input type="checkbox" checked={selected.includes(id)} onChange={e => setSelected(prev => e.target.checked ? [...prev, id] : prev.filter(value => value !== id))} />
+                <span>{memberName(member(id))}</span><span className="ml-auto text-xs text-muted-foreground">Can edit</span>
+              </label>)}
+              {!eligible.length && <p className="text-sm text-muted-foreground">No other teammates have reply access to this mailbox.</p>}
+            </div>
+            {draft.isShared && draft.collaboratorIds == null && <p className="text-xs text-muted-foreground">This draft was previously shared with the team. Saving replaces that access with the selected teammates.</p>}
+            <div className="flex justify-end gap-2"><Button variant="outline" disabled={shareBusy} onClick={() => setSharing(false)}>Cancel</Button><Button disabled={shareBusy} onClick={() => void saveSharing()}>{selected.length ? "Save sharing" : "Make private"}</Button></div>
+          </DialogContent>
+        </Dialog>
         {onToggleExpanded && (
           <Button variant="ghost" size="icon-sm" className="max-md:hidden" onClick={onToggleExpanded} aria-label={expanded ? "Shrink composer" : "Expand composer"}>
             {expanded ? <Minimize2 /> : <Maximize2 />}
@@ -196,6 +228,11 @@ export function EmailComposer({
         </Button>
       </div>
 
+      {d.conflict && <div className="border-b bg-amber-50 p-3 text-sm text-amber-950">
+        <strong>Someone else edited this draft. Your changes are not saved yet.</strong>
+        <details className="mt-1"><summary>Review their saved version</summary><div className="max-h-32 overflow-auto border p-2" dangerouslySetInnerHTML={{ __html: purify(d.conflict.html) }}/></details>
+        <div className="mt-2 flex gap-2"><Button size="sm" variant="outline" onClick={() => d.resolveConflict(false)}>Use saved version</Button><Button size="sm" onClick={() => d.resolveConflict(true)}>Replace with my version</Button></div>
+      </div>}
       <RecipientInput
         label="To"
         value={draft.to}
@@ -276,6 +313,7 @@ export function EmailComposer({
               <Button
                 variant="ghost"
                 size="icon-sm"
+                disabled={owner !== meId}
                 aria-label="Discard draft"
                 onClick={async () => {
                   try {

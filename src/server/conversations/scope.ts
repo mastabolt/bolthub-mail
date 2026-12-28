@@ -40,7 +40,7 @@ export async function loadScope(ctx: Ctx): Promise<InboxScope> {
 
 /** Conversations visible to the user (rules in src/server/access.ts). */
 export function visibleWhere(ctx: Ctx, scope: InboxScope) {
-  return visibleConversationsWhere(ctx, scope.accountIds)
+  return visibleConversationsWhere(ctx, scope.accountIds, [...scope.access].filter(([,level]) => level !== 'read').map(([id]) => id))
 }
 
 const rank: Record<AccessLevel, number> = { read: 1, reply: 2, manage: 3 }

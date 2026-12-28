@@ -22,6 +22,7 @@ const TYPE_ICON: Record<string, typeof Bell> = {
   comment: MessageSquare,
   chat: MessageSquare,
   task: SquareCheckBig,
+  draft_shared: UserCheck,
 }
 
 export function NotificationsButton({ onNavigate }: { onNavigate?: () => void }) {
@@ -54,6 +55,7 @@ export function NotificationsButton({ onNavigate }: { onNavigate?: () => void })
       return
     }
     if (!n.conversationId) return
+    if (n.type === "draft_shared" && typeof n.data?.draftId === "string") { router.push(`/w/${slug}/drafts/${n.conversationId}?draft=${encodeURIComponent(n.data.draftId)}`); return }
     const box = n.type === "chat" ? "chats" : params.box && params.box !== "chats" ? decodeURIComponent(params.box) : "inbox"
     router.push(`/w/${slug}/${box}/${n.conversationId}${n.commentId ? `#comment-${n.commentId}` : ""}`)
   }

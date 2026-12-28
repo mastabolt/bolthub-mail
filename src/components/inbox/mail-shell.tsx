@@ -11,6 +11,9 @@ import { inboxUI, useInboxUI } from "@/hooks/inbox/store"
 import { useHotkeys } from "@/hooks/inbox/use-hotkeys"
 import { usePersistentState } from "@/hooks/inbox/use-persistent-state"
 import { useRealtime } from "@/hooks/inbox/use-realtime"
+import { api } from "@/lib/api-client"
+import { toast } from "sonner"
+import type { DraftInfo } from "@/lib/inbox/types"
 import { parseAddresses } from "@/lib/inbox/format"
 import { keysFor, type ShortcutAction } from "@/lib/inbox/shortcuts"
 import type { Bootstrap } from "@/lib/inbox/types"
@@ -54,7 +57,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   useRealtime(slug, {
     meId,
     notificationPrefs: prefs.notifications,
-    onOpenConversation: (id) => router.push(`/w/${slug}/inbox/${id}`),
+    onOpenConversation: (id, draftId) => router.push(draftId ? `/w/${slug}/drafts/${id}?draft=${encodeURIComponent(draftId)}` : `/w/${slug}/inbox/${id}`),
   })
 
   // Only the authenticated BoltHub workspace can notify the trusted parent.
@@ -181,6 +184,24 @@ function ComposeFromUrl() {
   const router = useRouter()
   const pathname = usePathname()
   const to = params.get("compose")
+  const { slug } = useInbox()
+  const draftId = params.get("draft")
+  useEffect(() => {
+    if (!draftId || !/^[-a-f0-9]{36}$/i.test(draftId)) return
+    let active = true
+    void api.get<DraftInfo>(`/api/w/${slug}/drafts/${draftId}`).then(info => {
+      if (!active) return
+      if (info.mode === "new") inboxUI.openCompose({ draftId: info.id })
+      else inboxUI.openComposer(info.conversationId, info.mode, { draft: info })
+    }).catch(() => { if (active) toast.error("This draft is no longer available to you") }).finally(() => {
+      if (!active) return
+      const next = new URLSearchParams(params.toString())
+      next.delete("draft")
+      const qs = next.toString()
+      router.replace(`${pathname}${qs ? `?${qs}` : ""}`, { scroll: false })
+    })
+    return () => { active = false }
+  }, [draftId, slug, params, pathname, router])
   useEffect(() => {
     if (!to) return
     const emails = parseAddresses(to)

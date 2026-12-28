@@ -2,6 +2,8 @@ import "server-only"
 import { and, desc, eq, inArray, isNull, ne, notInArray, sql } from "drizzle-orm"
 import { z } from "zod"
 import { db, schema, type Tx } from "@/server/db"
+import { canAccessDraft, draftCollaboratorIds, DRAFT_COLLABORATORS } from "@/lib/inbox/draft-sharing"
+import { getAccountAccess } from "@/server/access"
 import { ApiError } from "@/server/api"
 import { publish } from "@/server/realtime"
 import { randomToken } from "@/server/crypto"
@@ -191,8 +193,57 @@ async function loadEditableDraft(ctx: Ctx, scope: InboxScope, draftId: string) {
   const row = await loadOneAccessible(ctx, scope, draft.conversationId)
   if (!row) throw new ApiError(404, "Draft not found", "not_found")
   const mine = draft.authorId === ctx.user.id
-  if (!mine && !(draft.isSharedDraft && atLeast(row.level, "reply"))) throw new ApiError(403, "This draft belongs to someone else", "forbidden")
+  if (!canAccessDraft(draft, ctx.user.id, atLeast(row.level, "reply") && !!draft.accountId && scope.access.get(draft.accountId) !== undefined && scope.access.get(draft.accountId) !== "read")) throw new ApiError(403, "This draft belongs to someone else", "forbidden")
   return { draft, conversation: row.conversation, level: row.level, mine }
+}
+
+/** Active members with reply access to both the conversation and sending mailbox. */
+export async function draftSharingCandidates(ctx: Ctx, scope: InboxScope, draftId: string) {
+  const { draft, conversation, mine } = await loadEditableDraft(ctx, scope, draftId)
+  if (!mine) throw new ApiError(403, "Only the draft owner can manage collaborators", "forbidden")
+  if (!draft.accountId || !conversation.accountId || draft.accountId !== conversation.accountId) return []
+  const members = await db.select({ id: schema.memberships.userId, permissions: schema.roles.permissions })
+    .from(schema.memberships).innerJoin(schema.roles, eq(schema.roles.id, schema.memberships.roleId))
+    .where(and(eq(schema.memberships.orgId, ctx.org.id), eq(schema.memberships.status, "active"), ne(schema.memberships.userId, ctx.user.id)))
+  const allowed = await Promise.all(members.map(async member => {
+    const access = await getAccountAccess({ org: { id: ctx.org.id }, user: { id: member.id }, permissions: new Set(member.permissions) })
+    const canReply = (id: string) => { const level = access.get(id); return !!level && atLeast(level, "reply") }
+    return canReply(draft.accountId!) && canReply(conversation.accountId!) ? member.id : null
+  }))
+  return allowed.filter((id): id is string => id !== null)
+}
+
+export async function setDraftCollaborators(ctx: Ctx, scope: InboxScope, id: string, input: { userIds: string[]; version: number }) {
+  const { draft, conversation, mine } = await loadEditableDraft(ctx, scope, id)
+  if (!mine) throw new ApiError(403, "Only the draft owner can manage collaborators", "forbidden")
+  const ids = [...new Set(input.userIds)]
+  const eligible = new Set(await draftSharingCandidates(ctx, scope, id))
+  if (ids.some(userId => !eligible.has(userId))) throw new ApiError(403, "A selected teammate does not have reply access to this mailbox", "forbidden")
+  const previous = draftCollaboratorIds(draft)
+  const added = ids.filter(userId => !previous?.includes(userId))
+  const updated = await db.transaction(async tx => {
+    const [row] = await tx.update(m).set({
+      headers: { ...draft.headers, [DRAFT_COLLABORATORS]: ids.join(",") },
+      isSharedDraft: ids.length > 0,
+      draftVersion: sql`${m.draftVersion} + 1`,
+    }).where(and(eq(m.id, id), eq(m.status, "draft"), eq(m.authorId, ctx.user.id), eq(m.draftVersion, input.version))).returning()
+    if (!row) return false
+    if (added.length) await tx.insert(schema.notifications).values(added.map(userId => ({
+      orgId: ctx.org.id, userId, actorId: ctx.user.id, conversationId: conversation.id,
+      type: "draft_shared", title: "A teammate shared an email draft with you", data: { draftId: id },
+    })))
+    const removed = (previous ?? []).filter(userId => !ids.includes(userId))
+    if (removed.length) await tx.delete(schema.notifications).where(and(
+      eq(schema.notifications.orgId, ctx.org.id), eq(schema.notifications.type, "draft_shared"),
+      inArray(schema.notifications.userId, removed), sql`${schema.notifications.data} ->> 'draftId' = ${id}`
+    ))
+    return true
+  })
+  if (!updated) throw new ApiError(409, "Draft changed; reopen sharing and try again", "draft_conflict", await getDraft(ctx, scope, id))
+  const recipients = [...new Set([ctx.user.id, ...(previous ?? []), ...ids])]
+  await publish({ orgId: ctx.org.id, type: "draft.updated", conversationId: conversation.id, actorId: ctx.user.id, ...(previous === null && draft.isSharedDraft ? {} : { userIds: recipients }), data: { draftId: id } })
+  if (added.length) await publish({ orgId: ctx.org.id, type: "notification.created", userIds: added, actorId: ctx.user.id, conversationId: conversation.id })
+  return getDraft(ctx, scope, id)
 }
 
 export async function getDraft(ctx: Ctx, scope: InboxScope, draftId: string): Promise<DraftInfo> {
@@ -215,8 +266,10 @@ export async function saveDraft(ctx: Ctx, scope: InboxScope, draftId: string | n
   const text = htmlToPlainText(html.split(SIGNATURE_MARKER)[0] ?? "")
 
   if (draftId) {
-    const { draft, conversation, mine } = await loadEditableDraft(ctx, scope, draftId)
+    const { draft, conversation } = await loadEditableDraft(ctx, scope, draftId)
     const from = input.accountId ? await resolveFrom(ctx, scope, input.accountId, input.fromEmail) : null
+    if (draft.isSharedDraft && from && from.account.id !== draft.accountId) throw new ApiError(400, "Stop sharing before changing the sending mailbox", "shared_draft_account")
+    if (draft.isSharedDraft && input.version === undefined) throw new ApiError(409, "Refresh the draft before editing", "draft_conflict", await getDraft(ctx, scope, draft.id))
     const prevMode = (draft.headers?.[DRAFT_MODE_HEADER] as DraftMode | undefined) ?? (draft.replyToMessageId ? "reply" : "new")
     // Reply ↔ reply all ↔ forward switches keep the same draft; "new" drafts stay new.
     const mode: DraftMode = prevMode === "new" ? "new" : input.mode === "new" ? prevMode : input.mode
@@ -238,7 +291,7 @@ export async function saveDraft(ctx: Ctx, scope: InboxScope, draftId: string | n
           htmlBody: html,
           textBody: text,
           snippet: makeSnippet(text),
-          isSharedDraft: mine && input.isShared !== undefined ? input.isShared : draft.isSharedDraft,
+          isSharedDraft: draft.isSharedDraft,
           headers: { ...draft.headers, [DRAFT_MODE_HEADER]: mode },
           replyToMessageId: target?.id ?? draft.replyToMessageId,
           lastEditedBy: me,
@@ -248,7 +301,7 @@ export async function saveDraft(ctx: Ctx, scope: InboxScope, draftId: string | n
           and(
             eq(m.id, draft.id),
             eq(m.status, "draft"),
-            input.version !== undefined ? eq(m.draftVersion, input.version) : sql`true`
+            eq(m.draftVersion, input.version ?? draft.draftVersion)
           )
         )
         .returning()
@@ -277,6 +330,7 @@ export async function saveDraft(ctx: Ctx, scope: InboxScope, draftId: string | n
         type: "draft.updated",
         conversationId: conversation.id,
         actorId: me,
+        ...(draftCollaboratorIds(draft) !== null ? { userIds: [draft.authorId!, ...(draftCollaboratorIds(draft) ?? [])] } : {}),
         data: { draftId: info.id, version: info.version },
       })
     }
@@ -322,7 +376,7 @@ export async function saveDraft(ctx: Ctx, scope: InboxScope, draftId: string | n
         snippet: makeSnippet(text),
         headers: { [DRAFT_MODE_HEADER]: input.mode },
         authorId: me,
-        isSharedDraft: input.isShared ?? false,
+        isSharedDraft: false,
         draftVersion: 1,
         lastEditedBy: me,
         replyToMessageId: replyTarget?.id ?? null,
@@ -342,7 +396,8 @@ export async function saveDraft(ctx: Ctx, scope: InboxScope, draftId: string | n
 
 /** Discard a draft. Removes the conversation too if it only existed for this draft. */
 export async function discardDraft(ctx: Ctx, scope: InboxScope, draftId: string) {
-  const { draft, conversation } = await loadEditableDraft(ctx, scope, draftId)
+  const { draft, conversation, mine } = await loadEditableDraft(ctx, scope, draftId)
+  if (!mine) throw new ApiError(403, "Only the draft owner can discard it", "forbidden")
   const keys = await db.transaction(async (tx) => {
     const atts = await tx.delete(schema.attachments).where(eq(schema.attachments.messageId, draft.id)).returning({ storageKey: schema.attachments.storageKey })
     await tx.delete(m).where(eq(m.id, draft.id))
@@ -423,6 +478,8 @@ export async function sendMessage(ctx: Ctx, scope: InboxScope, input: SendInput)
   if (input.draftId) {
     const loaded = await loadEditableDraft(ctx, scope, input.draftId)
     draft = loaded.draft
+    if (draft.isSharedDraft && input.version !== draft.draftVersion) throw new ApiError(409, "Draft changed; review the latest version before sending", "draft_conflict", await getDraft(ctx, scope, draft.id))
+    if (draft.isSharedDraft && input.accountId && input.accountId !== draft.accountId) throw new ApiError(400, "Stop sharing before changing the sending mailbox", "shared_draft_account")
     conversationId = draft.conversationId
   }
 
@@ -501,9 +558,9 @@ export async function sendMessage(ctx: Ctx, scope: InboxScope, input: SendInput)
       const [updated] = await tx
         .update(m)
         .set({ ...values, isSharedDraft: false })
-        .where(and(eq(m.id, draft.id), eq(m.status, "draft")))
+        .where(and(eq(m.id, draft.id), eq(m.status, "draft"), eq(m.draftVersion, draft.draftVersion)))
         .returning()
-      if (!updated) throw new ApiError(409, "This draft was already sent", "already_sent")
+      if (!updated) throw new ApiError(409, "This draft changed or was already sent; review it before sending", "draft_conflict")
       message = updated
     } else {
       const [inserted] = await tx
@@ -623,7 +680,7 @@ export async function getMessageBody(ctx: Ctx, scope: InboxScope, messageId: str
   if (!msg) throw new ApiError(404, "Message not found", "not_found")
   const row = await loadOneAccessible(ctx, scope, msg.conversationId)
   if (!row) throw new ApiError(404, "Message not found", "not_found")
-  if (msg.status === "draft" && msg.authorId !== ctx.user.id && !msg.isSharedDraft) throw new ApiError(404, "Message not found", "not_found")
+  if (msg.status === "draft" && !canAccessDraft(msg, ctx.user.id, atLeast(row.level, "reply") && !!msg.accountId && !!scope.access.get(msg.accountId) && scope.access.get(msg.accountId) !== "read")) throw new ApiError(404, "Message not found", "not_found")
   if (msg.status === "queued" && msg.authorId !== ctx.user.id) throw new ApiError(404, "Message not found", "not_found")
 
   const security = await getSettings("security")

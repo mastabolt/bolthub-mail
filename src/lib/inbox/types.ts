@@ -209,6 +209,7 @@ export type DraftInfo = {
   conversationId: string
   authorId: string | null
   isShared: boolean
+  collaboratorIds?: string[] | null
   version: number
   lastEditedBy: string | null
   updatedAt: string

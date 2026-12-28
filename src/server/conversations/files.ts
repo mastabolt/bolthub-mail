@@ -1,6 +1,7 @@
 import "server-only"
 import { and, eq } from "drizzle-orm"
 import { db, schema } from "@/server/db"
+import { canAccessDraft } from "@/lib/inbox/draft-sharing"
 import { ApiError } from "@/server/api"
 import { getSettings } from "@/server/settings"
 import { makeStorageKey, putObject } from "@/server/storage"
@@ -62,13 +63,14 @@ export async function getAuthorizedAttachment(ctx: Ctx, scope: InboxScope, id: s
   if (att.messageId) {
     const msg = await db.query.messages.findFirst({
       where: eq(schema.messages.id, att.messageId),
-      columns: { conversationId: true, status: true, authorId: true, isSharedDraft: true },
+      columns: { conversationId: true, status: true, authorId: true, isSharedDraft: true, headers: true, accountId: true },
     })
     if (!msg) throw notFound()
-    if (msg.status === "draft" && msg.authorId !== ctx.user.id && !msg.isSharedDraft) throw notFound()
+    const row = await loadOneAccessible(ctx, scope, msg.conversationId)
+    if (!row) throw notFound()
+    if (msg.status === "draft" && !canAccessDraft(msg, ctx.user.id, row.level !== "read" && !!msg.accountId && !!scope.access.get(msg.accountId) && scope.access.get(msg.accountId) !== "read")) throw notFound()
     // Like its body: a message still in its sender's undo window isn't shown to anyone else yet.
     if (msg.status === "queued" && msg.authorId !== ctx.user.id) throw notFound()
-    if (!(await loadOneAccessible(ctx, scope, msg.conversationId))) throw notFound()
     return att
   }
   if (att.commentId) {

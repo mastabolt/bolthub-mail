@@ -3,6 +3,7 @@ import { and, eq, gt, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm
 import { db, schema } from "@/server/db"
 import type { OrgContext } from "@/server/authz"
 import {isManagedId,managedPolicy,CHAT_PREFIX} from "@/server/bolthub-managed"
+import { DRAFT_COLLABORATORS } from "@/lib/inbox/draft-sharing"
 const MANAGED_MAIL="bolthub.managed.mail"
 
 export type AccessLevel = "read" | "reply" | "manage"
@@ -134,14 +135,15 @@ export async function getAccountAccess(ctx: Ctx): Promise<Map<string, AccessLeve
  * A new-message conversation stays private to its creator until something
  * is sent (its subject and recipients come from an unsent draft).
  */
-export function visibleConversationsWhere(ctx: Ctx, accountIds: string[]): SQL {
+export function visibleConversationsWhere(ctx: Ctx, accountIds: string[], replyAccountIds: string[] = []): SQL {
   const c = schema.conversations
   const userId = ctx.user.id
+  const invitedDraft = replyAccountIds.length ? and(inArray(c.accountId, replyAccountIds), sql`exists (select 1 from messages invited where invited.conversation_id = ${c.id} and invited.org_id = ${c.orgId} and invited.status = 'draft' and invited.is_shared_draft and invited.account_id = ${c.accountId} and ${userId} = any(string_to_array(invited.headers ->> ${DRAFT_COLLABORATORS}, ',')))`) : sql`false`
   if(isManagedId(userId)){
     const chats=[...ctx.permissions].filter(p=>p.startsWith(CHAT_PREFIX)).map(p=>p.slice(CHAT_PREFIX.length))
     return and(eq(c.orgId,ctx.org.id),isNull(c.mergedIntoId),or(
       chats.length?and(eq(c.kind,"chat"),inArray(c.id,chats),sql`${userId}::uuid = any(${c.chatMemberIds})`):sql`false`,
-      ctx.permissions.has(MANAGED_MAIL)?and(ne(c.kind,"chat"),or(gt(c.messageCount,0),eq(c.createdBy,userId)),or(
+      ctx.permissions.has(MANAGED_MAIL)?and(ne(c.kind,"chat"),or(gt(c.messageCount,0),eq(c.createdBy,userId),invitedDraft),or(
         accountIds.length?inArray(c.accountId,accountIds):sql`false`,
         and(isNull(c.accountId),eq(c.createdBy,userId))
       )):sql`false`
@@ -154,7 +156,7 @@ export function visibleConversationsWhere(ctx: Ctx, accountIds: string[]): SQL {
       and(eq(c.kind, "chat"), sql`${userId}::uuid = any(${c.chatMemberIds})`),
       and(
         ne(c.kind, "chat"),
-        or(gt(c.messageCount, 0), eq(c.createdBy, userId)),
+        or(gt(c.messageCount, 0), eq(c.createdBy, userId), invitedDraft),
         or(
           accountIds.length ? inArray(c.accountId, accountIds) : sql`false`,
           // Assigned by someone else (or a rule/auto-assignment). Self-assignments don't outlive revoked inbox access.
@@ -179,7 +181,7 @@ export async function getConversationAccess(
   const [conv] = await db
     .select()
     .from(schema.conversations)
-    .where(and(eq(schema.conversations.id, conversationId), visibleConversationsWhere(ctx, ids)))
+    .where(and(eq(schema.conversations.id, conversationId), visibleConversationsWhere(ctx, ids, [...access].filter(([,level]) => level !== 'read').map(([id]) => id))))
     .limit(1)
   if (!conv) return null
   let level: AccessLevel = "reply"

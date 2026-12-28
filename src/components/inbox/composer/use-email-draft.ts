@@ -28,6 +28,8 @@ export type EmailDraftState = {
   body: string
   signatureId: string | null
   isShared: boolean
+  authorId?: string | null
+  collaboratorIds?: string[] | null
 }
 
 const SIGNATURE_MARKER = '<div class="dispatch-signature"'
@@ -57,6 +59,8 @@ export function draftFromInfo(info: DraftInfo, fallbackSignature: string | null)
     body,
     signatureId: signatureId === undefined ? fallbackSignature : signatureId,
     isShared: info.isShared,
+    authorId: info.authorId,
+    collaboratorIds: info.collaboratorIds,
   }
 }
 
@@ -85,6 +89,8 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
   const { org } = useOrg()
   const qc = useQueryClient()
   const [draft, setDraft] = useState<EmailDraftState>(initial)
+  const [conflict, setConflict] = useState<DraftInfo | null>(null)
+  const conflictRef = useRef<DraftInfo | null>(null)
   const [saving, setSaving] = useState(false)
   const [sending, setSending] = useState(false)
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null)
@@ -142,7 +148,7 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
     if (state.current.timer) clearTimeout(state.current.timer)
     state.current.timer = null
     if (state.current.inflight) await state.current.inflight
-    if (!state.current.dirty || !state.current.touched) return
+    if (conflictRef.current || !state.current.dirty || !state.current.touched) return
     const d = state.current.draft
     if (!d.accountId) return
     state.current.dirty = false
@@ -153,7 +159,7 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
           ? await api.put<DraftInfo>(`/api/w/${slug}/drafts/${d.id}`, { ...payload(d), version: d.version })
           : await api.post<DraftInfo>(`/api/w/${slug}/drafts`, payload(d))
         const current = state.current.draft
-        const next = { ...current, id: info.id, version: info.version, conversationId: info.conversationId }
+        const next = { ...current, id: info.id, version: info.version, conversationId: info.conversationId, authorId: info.authorId, isShared: info.isShared, collaboratorIds: info.collaboratorIds }
         state.current.draft = next
         setDraft(next)
         setLastSavedAt(new Date())
@@ -165,8 +171,12 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
       } catch (err) {
         if (err instanceof ApiClientError && err.code === "draft_conflict" && err.details) {
           const info = err.details as DraftInfo
-          applyServer(info, `${memberName(member(info.lastEditedBy), "A teammate")} updated this draft`)
+          conflictRef.current = info
+          setConflict(info)
+          state.current.dirty = true
+          toast.warning(`${memberName(member(info.lastEditedBy), "A teammate")} updated this draft. Your changes are still here; review both versions.`)
         } else if (err instanceof ApiClientError && err.status === 404) {
+          if (d.isShared) { state.current.dirty = true; toast.error("This shared draft is no longer accessible. Copy your unsaved text before closing."); return }
           // Draft was sent or discarded elsewhere: start over as a new draft
           // (a new message also needs a new conversation).
           const cur = state.current.draft
@@ -186,7 +196,7 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
     state.current.inflight = run
     await run
     state.current.inflight = null
-  }, [slug, payload, qc, applyServer, member])
+  }, [slug, payload, qc, member])
 
   const schedule = useCallback(() => {
     if (state.current.timer) clearTimeout(state.current.timer)
@@ -249,6 +259,26 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
     [applyServer]
   )
 
+  const ensureSaved = useCallback(async () => {
+    if (!state.current.draft.id) { state.current.touched = true; state.current.dirty = true }
+    await save()
+    if (conflictRef.current || state.current.dirty || !state.current.draft.id) throw new Error("Save the draft before managing collaborators")
+    return state.current.draft
+  }, [save])
+  const resolveConflict = useCallback((keepMine: boolean) => {
+    const info = conflictRef.current
+    if (!info) return
+    conflictRef.current = null
+    setConflict(null)
+    if (!keepMine) { applyServer(info); return }
+    const current = state.current.draft
+    const next = { ...current, version: info.version, isShared: info.isShared, collaboratorIds: info.collaboratorIds }
+    state.current.draft = next
+    state.current.dirty = true
+    setDraft(next)
+    void save()
+  }, [applyServer, save])
+
   const discard = useCallback(async () => {
     if (state.current.timer) clearTimeout(state.current.timer)
     state.current.timer = null
@@ -273,6 +303,7 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
       if (state.current.timer) clearTimeout(state.current.timer)
       state.current.timer = null
       if (state.current.inflight) await state.current.inflight
+      if (conflictRef.current) return void toast.error("Resolve the draft editing conflict before sending")
       const d = state.current.draft
       const recipients = [...d.to, ...d.cc, ...d.bcc]
       const invalid = recipients.filter((p) => !isEmail(p.email))
@@ -282,7 +313,7 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
       if (d.mode === "new" && !d.subject.trim()) return void toast.error("Add a subject")
       setSending(true)
       try {
-        const body = { ...payload(d), draftId: d.id ?? undefined, sendAt: opts.sendAt?.toISOString(), closeAfter: !!opts.close }
+        const body = { ...payload(d), draftId: d.id ?? undefined, version: d.version, sendAt: opts.sendAt?.toISOString(), closeAfter: !!opts.close }
         const result =
           d.mode === "new"
             ? await api.post<SendResult>(`/api/w/${slug}/conversations`, body)
@@ -296,6 +327,7 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
         showSendToast(slug, result, { onUndone: (info) => reopenDraft(info) })
         cbs.current.onSent(result, { close: !!opts.close })
       } catch (err) {
+        if (err instanceof ApiClientError && err.code === "draft_conflict" && err.details) { conflictRef.current = err.details as DraftInfo; setConflict(conflictRef.current); state.current.dirty = true }
         toast.error(err instanceof Error ? err.message : "Could not send")
       } finally {
         setSending(false)
@@ -304,7 +336,7 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
     [slug, payload, qc]
   )
 
-  return { draft, update, save, send, discard, syncRemote, saving, sending, lastSavedAt, signatureHtml }
+  return { draft, update, save, send, discard, syncRemote, saving, sending, lastSavedAt, signatureHtml, ensureSaved, conflict, resolveConflict }
 }
 
 /** After an undo: bring the draft back into a composer. */

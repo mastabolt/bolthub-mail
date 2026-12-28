@@ -63,7 +63,7 @@ export function useViewers(conversationId: string | null): Viewer[] {
 
 type NotificationPrefs = { desktop?: boolean; mentions?: boolean; assignments?: boolean }
 
-export function useRealtime(slug: string, opts: { meId: string; notificationPrefs?: NotificationPrefs; onOpenConversation?: (id: string) => void }) {
+export function useRealtime(slug: string, opts: { meId: string; notificationPrefs?: NotificationPrefs; onOpenConversation?: (id: string, draftId?: string) => void }) {
   const qc = useQueryClient()
   const optsRef = useRef(opts)
   useEffect(() => {
@@ -123,12 +123,12 @@ export function useRealtime(slug: string, opts: { meId: string; notificationPref
           notified.add(n.id)
           if (n.type === "mention" && prefs?.mentions === false) continue
           if (n.type === "assigned" && prefs?.assignments === false) continue
-          if (!["mention", "assigned", "chat"].includes(n.type)) continue
+          if (!["mention", "assigned", "chat", "draft_shared"].includes(n.type)) continue
           if (document.visibilityState === "visible" && document.hasFocus()) continue
           const notification = new Notification(n.title, { body: n.body ?? undefined, tag: n.id, icon: "/icon.svg" })
           notification.onclick = () => {
             window.focus()
-            if (n.conversationId) optsRef.current.onOpenConversation?.(n.conversationId)
+            if (n.conversationId) optsRef.current.onOpenConversation?.(n.conversationId, n.type === "draft_shared" && typeof n.data?.draftId === "string" ? n.data.draftId : undefined)
             notification.close()
           }
         }
@@ -165,9 +165,10 @@ export function useRealtime(slug: string, opts: { meId: string; notificationPref
           schedule()
           return
         case "draft.updated":
+          void qc.invalidateQueries({ queryKey: ["inbox", slug, "draft"] })
           if (cid) pending.threads.add(cid)
           pending.counts = true
-          if (event.actorId === optsRef.current.meId) pending.lists = true
+          pending.lists = true
           schedule()
           return
         case "task.updated":

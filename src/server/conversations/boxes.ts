@@ -1,5 +1,6 @@
 import "server-only"
 import { and, eq, gt, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm"
+import { DRAFT_COLLABORATORS } from "@/lib/inbox/draft-sharing"
 import { schema } from "@/server/db"
 import { supportsStatusFilter, type ListFilters, type ParsedBox } from "@/lib/inbox/boxes"
 import type { Ctx, InboxScope } from "./scope"
@@ -115,7 +116,7 @@ export function boxBaseSql(ctx: Ctx, scope: InboxScope, box: ParsedBox): SQL {
         case "snoozed":
           return and(emailSql, activeSql, snoozedSql)!
         case "drafts":
-          return and(eq(c.isTrash, false), myMessageSql(me, ["draft"]))!
+          return and(eq(c.isTrash, false), or(myMessageSql(me, ["draft"]), sql`exists (select 1 from messages m where m.conversation_id = ${CONV_ID} and m.status = 'draft' and m.is_shared_draft and ${me} = any(string_to_array(m.headers ->> ${DRAFT_COLLABORATORS}, ',')))`))!
         case "scheduled":
           return and(eq(c.isTrash, false), myMessageSql(me, ["scheduled"]))!
         case "sent":

@@ -20,8 +20,9 @@ export async function listNotifications(ctx: Ctx, opts: { cursor?: string | null
     if (Number.isNaN(before.getTime())) throw new ApiError(400, "Invalid cursor", "invalid_cursor")
   }
   const managed = isManagedId(ctx.user.id)
-  const accountIds = managed ? [...(await getAccountAccess(ctx)).keys()] : []
-  const visibility = managed ? visibleConversationsWhere(ctx, accountIds) : null
+  const access = managed ? await getAccountAccess(ctx) : new Map()
+  const accountIds = [...access.keys()]
+  const visibility = managed ? visibleConversationsWhere(ctx, accountIds, [...access].filter(([,level]) => level !== 'read').map(([id]) => id)) : null
   // Recover recent, explicitly addressed email mentions that could not be delivered
   // e.g. while the recipient was signed out. Never grant conversation access.
   // A deterministic notification ID makes the recovery safe alongside live delivery.

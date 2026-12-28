@@ -169,7 +169,7 @@ export function ConversationComposer({
     if (opts.close) onSentAndClosed?.()
   }
 
-  const serverDraft = email?.draft ? thread.drafts.find((d) => d.id === email.draft!.id) : undefined
+  const serverDraft = thread.drafts.find((d) => d.id === (latestDraft.current?.id ?? email?.draft?.id))
   const viewers = useViewers(conv.id)
   const coEditors = useMemo(() => viewers.filter((v) => v.composing === "reply" && v.userId !== meId).map((v) => v.userId), [viewers, meId])
   const contact = thread.conversation.participants[0] ?? null
@@ -321,7 +321,7 @@ export function ConversationComposer({
                 <Button variant="outline" size="sm" onClick={() => openEmail("reply", myDraft)} className="border-red-500/30 text-red-600 hover:text-red-600 dark:text-red-400">
                   <FilePen /> {myDraft.authorId === meId ? "Resume draft" : `${firstName(member(myDraft.authorId))}'s draft`}
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => setDiscardTarget(myDraft)} className="text-red-600 hover:text-red-600 dark:text-red-400"><Trash2 /> Discard draft</Button>
+                <Button variant="ghost" size="sm" disabled={myDraft.authorId !== meId} onClick={() => setDiscardTarget(myDraft)} className="text-red-600 hover:text-red-600 dark:text-red-400"><Trash2 /> Discard draft</Button>
               </>
             )}
           </div>
