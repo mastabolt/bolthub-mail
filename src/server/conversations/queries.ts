@@ -20,7 +20,7 @@ import type {
   ThreadEvent,
   ThreadMessage,
 } from "@/lib/inbox/types"
-import { CONV_ID, boxBaseSql, listFilterSql, unreadSql } from "./boxes"
+import { CONV_ID, boxBaseSql, listFilterSql, sentMessageSql, unreadSql } from "./boxes"
 import { searchSql } from "./search"
 import { levelFor, visibleWhere, type Ctx, type InboxScope } from "./scope"
 
@@ -31,7 +31,7 @@ export function attachmentUrl(slug: string, id: string) {
   return `/api/w/${slug}/attachments/${id}`
 }
 
-function listColumns(me: string) {
+function listColumns(me: string, sentAccounts?: string[]) {
   return {
     id: c.id,
     number: c.number,
@@ -61,16 +61,17 @@ function listColumns(me: string) {
     labelIds: sql<string[]>`coalesce((select array_agg(cl.label_id::text order by l.position, l.name) from conversation_labels cl join labels l on l.id = cl.label_id where cl.conversation_id = ${CONV_ID} and (l.visibility = 'shared' or l.owner_user_id = ${me})), '{}')`,
     hasDraft: sql<boolean>`exists (select 1 from messages m where m.conversation_id = ${CONV_ID} and m.status = 'draft' and (m.author_id = ${me} or (m.is_shared_draft = true and (m.headers ->> ${DRAFT_COLLABORATORS} is null or ${me} = any(string_to_array(m.headers ->> ${DRAFT_COLLABORATORS}, ','))))))`,
     hasScheduled: sql<boolean>`exists (select 1 from messages m where m.conversation_id = ${CONV_ID} and m.status = 'scheduled')`,
+    sentPreview: sentAccounts ? sql<ConversationListItem["sentPreview"]>`(select json_build_object('authorId', m.author_id, 'status', m.status, 'to', m."to", 'at', coalesce(m.sent_at, m.send_at, m.created_at), 'snippet', m.snippet) from messages m where ${sentMessageSql(me, sentAccounts)} order by coalesce(m.sent_at, m.send_at, m.created_at) desc, m.id desc limit 1)` : sql<ConversationListItem["sentPreview"]>`null`,
     last: sql<{ name: string | null; email: string; direction: "inbound" | "outbound" } | null>`(select json_build_object('name', m.from_name, 'email', m.from_email, 'direction', m.direction) from messages m where m.conversation_id = ${CONV_ID} and m.status <> 'draft' order by coalesce(m.received_at, m.sent_at, m.send_at, m.created_at) desc limit 1)`,
   }
 }
 
 type ListRow = Awaited<ReturnType<typeof selectList>>[number]
 
-function selectList(me: string, where: SQL, order: "newest" | "oldest", limit: number) {
+function selectList(me: string, where: SQL, order: "newest" | "oldest", limit: number, sentAccounts?: string[]) {
   const dir = order === "oldest" ? asc : desc
   return db
-    .select(listColumns(me))
+    .select(listColumns(me, sentAccounts))
     .from(c)
     .where(where)
     .orderBy(dir(c.lastActivityAt), dir(c.id))
@@ -109,6 +110,7 @@ export function toListItem(row: ListRow): ConversationListItem {
     participants: row.participants ?? [],
     lastFrom: last ? { name: last.name, email: last.email } : null,
     lastDirection: last?.direction ?? null,
+    sentPreview: json(row.sentPreview),
     messageCount: row.messageCount,
     commentCount: row.commentCount,
     hasAttachments: row.hasAttachments,
@@ -160,6 +162,7 @@ export async function listConversations(
   const pinnedFirst = opts.box.kind !== "static" || !["search", "trash", "spam", "chats"].includes(opts.box.id)
   const pinnedSql = sql`exists (select 1 from conversation_user_state s where s.conversation_id = ${CONV_ID} and s.user_id = ${me} and s.pinned = true)`
 
+  const sentAccounts = opts.box.kind === "static" && opts.box.id === "sent" ? scope.accountIds : undefined
   let pinned: ListRow[] = []
   if (opts.cursor) {
     const cur = decodeCursor(opts.cursor)
@@ -169,11 +172,11 @@ export async function listConversations(
         : sql`(${c.lastActivityAt}, ${c.id}) < (${cur.ts}::timestamptz, ${cur.id}::uuid)`
     )
   } else if (pinnedFirst && order === "newest") {
-    pinned = await selectList(me, and(...conditions, pinnedSql)!, order, 25)
+    pinned = await selectList(me, and(...conditions, pinnedSql)!, order, 25, sentAccounts)
   }
   if (pinnedFirst && order === "newest") conditions.push(sql`not ${pinnedSql}`)
 
-  const rows = await selectList(me, and(...conditions)!, order, limit + 1)
+  const rows = await selectList(me, and(...conditions)!, order, limit + 1, sentAccounts)
   const hasMore = rows.length > limit
   const page = hasMore ? rows.slice(0, limit) : rows
   return {

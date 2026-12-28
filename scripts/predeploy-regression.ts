@@ -278,7 +278,7 @@ async function main() {
   await assert.rejects(() => discussionReply(peerCtx, revokedScope, discussionChat, shared.chatCommentId, "Revoked"), /Everyone|access/)
   console.log("[regression] PASS: atomic email discussion, unauthorized recipient rejection, idempotent share, explicit replies, disabled sync, original email preserved")
   // Targeted draft invitations: check real PostgreSQL queries and mutations.
-  const { draftSchema, saveDraft, getDraft, setDraftCollaborators, draftSharingCandidates, discardDraft } = await import("../src/server/conversations/messages")
+  const { draftSchema, saveDraft, getDraft, setDraftCollaborators, draftSharingCandidates, discardDraft, getDraftStatus, sendSchema, sendMessage } = await import("../src/server/conversations/messages")
   const { listNotifications } = await import("../src/server/conversations/feed")
   await db.insert(schema.accountAccess).values({ accountId: allowed.id, userId: peer.id, level: "reply" })
   const collaboratorScope = await loadScope(peerCtx)
@@ -307,6 +307,34 @@ async function main() {
   assert(!(await listNotifications(peerCtx, {unreadOnly:true})).items.some(n=>n.type==="draft_shared" && n.data.draftId===draft.id))
   assert.equal((await getThread(ctx, ownerScope, mail.id))?.messages.length,1,"Sharing must not modify the original email")
   console.log("[regression] PASS: draft invitations, exact notification, uninvited denial, owner-only permissions, stale edits, revocation and original email preserved")
+  // Send only in the disposable build database, scheduled in the future so
+  // no SMTP worker can deliver anything. Then simulate confirmed delivery.
+  const reInvited = await setDraftCollaborators(ctx, ownerScope, draft.id, {userIds:[peer.id],version:(await getDraft(ctx,ownerScope,draft.id)).version})
+  assert.deepEqual(await getDraftStatus(peerCtx,collaboratorScope,draft.id),{status:"draft"})
+  const sendInput = sendSchema.parse({...draftInput,draftId:draft.id,version:reInvited.version,html:"<p>Peer final reply</p>",sendAt:new Date(Date.now()+3600000).toISOString()})
+  const sent = await sendMessage(peerCtx,collaboratorScope,sendInput)
+  assert.equal(sent.message.id,draft.id)
+  assert.equal(sent.message.status,"scheduled")
+  const finalized = (error: unknown) => (error as {code?: string}).code === "draft_finalized"
+  await assert.rejects(getDraftStatus(ctx,ownerScope,draft.id),finalized)
+  await assert.rejects(saveDraft(ctx,ownerScope,draft.id,{...draftInput,version:reInvited.version}),finalized)
+  await assert.rejects(sendMessage(ctx,ownerScope,sendInput),finalized)
+  const sentAt = new Date()
+  await db.update(schema.messages).set({status:"sent",sentAt}).where(eq(schema.messages.id,draft.id))
+  await assert.rejects(getDraftStatus(ctx,ownerScope,draft.id),finalized)
+  const sentBox = {box:{kind:"static" as const,id:"sent" as const},filters:{}}
+  const visibleSent = await listConversations(ctx,ownerScope,sentBox)
+  const sentRow = visibleSent.items.find(i=>i.id===mail.id)
+  assert.equal(sentRow?.sentPreview?.authorId,peer.id,"Owner sees teammate's sent message with correct author")
+  assert.equal(sentRow?.sentPreview?.status,"sent")
+  assert.equal(sentRow?.sentPreview?.to[0]?.email,"sender@example.invalid")
+  assert((await listConversations(peerCtx,collaboratorScope,sentBox)).items.some(i=>i.id===mail.id))
+  assert(!(await listConversations(peerCtx,revokedScope,sentBox)).items.some(i=>i.id===mail.id),"Revoked mailbox access must hide sent messages")
+  await assert.rejects(getDraftStatus(peerCtx,revokedScope,draft.id),/not found/i)
+  await db.insert(schema.messages).values({orgId:org.id,conversationId:hiddenMail.id,accountId:denied.id,direction:"outbound",status:"sent",authorId:peer.id,fromEmail:denied.email,subject:"Hidden sent fixture",sentAt})
+  assert(!(await listConversations(ctx,ownerScope,sentBox)).items.some(i=>i.id===hiddenMail.id),"Unauthorized sent mail stays hidden")
+  assert.equal((await getThread(ctx,ownerScope,mail.id))?.messages.filter(m=>m.id===draft.id).length,1,"Only one outgoing message exists")
+  console.log("[regression] PASS: draft finalized status; stale edit and duplicate send denied; sent mailbox access and teammate attribution")
   await db.$client.end()
 }
 

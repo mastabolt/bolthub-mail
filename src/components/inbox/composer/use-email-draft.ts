@@ -9,6 +9,7 @@ import { isEmail, memberName } from "@/lib/inbox/format"
 import type { DraftInfo, DraftMode, Participant, SendResult } from "@/lib/inbox/types"
 import { inboxKeys } from "@/hooks/inbox/queries"
 import { inboxUI } from "@/hooks/inbox/store"
+import type { ClientRealtimeEvent } from "@/hooks/inbox/use-realtime"
 import { useOrg } from "@/components/app/org-provider"
 import { useInbox } from "../inbox-provider"
 
@@ -78,6 +79,14 @@ type Options = {
 }
 
 const SAVE_DELAY = 1200
+export type DraftLock = { status: "queued" | "scheduled" | "sending" | "sent" | "failed" | "unavailable"; actorId?: string | null }
+
+function finalizedLock(err: unknown): DraftLock | null {
+  if (!(err instanceof ApiClientError) || err.code !== "draft_finalized") return null
+  const details = err.details as Partial<DraftLock> | undefined
+  const status = details?.status
+  return { status: status === "queued" || status === "scheduled" || status === "sending" || status === "sent" || status === "failed" ? status : "unavailable", actorId: details?.actorId }
+}
 
 /**
  * Draft lifecycle for email composers: debounced autosave (create → update
@@ -91,6 +100,9 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
   const [draft, setDraft] = useState<EmailDraftState>(initial)
   const [conflict, setConflict] = useState<DraftInfo | null>(null)
   const conflictRef = useRef<DraftInfo | null>(null)
+  const [locked, setLocked] = useState<DraftLock | null>(null)
+  const lockedRef = useRef<DraftLock | null>(null)
+  const statusChecking = useRef(false)
   const [saving, setSaving] = useState(false)
   const [sending, setSending] = useState(false)
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null)
@@ -99,6 +111,53 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
   useEffect(() => {
     cbs.current = { onRemoteContent, onResetAttachments, onServerAttachments, onSent }
   })
+
+  const lockDraft = useCallback((next: DraftLock) => {
+    if (lockedRef.current?.status === "sent" && next.status !== "sent") return
+    if (state.current.timer) clearTimeout(state.current.timer)
+    state.current.timer = null
+    conflictRef.current = null
+    setConflict(null)
+    lockedRef.current = next
+    setLocked(previous => previous?.status === next.status && previous.actorId === next.actorId ? previous : next)
+  }, [])
+
+  const checkDraftStatus = useCallback(async () => {
+    const id = state.current.draft.id
+    if (!id || lockedRef.current?.status === "sent" || statusChecking.current) return
+    const wasLocked = !!lockedRef.current
+    statusChecking.current = true
+    try {
+      await api.get<{ status: "draft" }>(`/api/w/${slug}/drafts/${id}?status=1`)
+      // A canceled send can produce a new private draft. Never silently resume the old editor.
+      if (state.current.draft.id === id && wasLocked && lockedRef.current) lockDraft({ status: "unavailable" })
+    } catch (err) {
+      if (state.current.draft.id !== id) return
+      const finalized = finalizedLock(err)
+      if (finalized) lockDraft(finalized)
+      else if (err instanceof ApiClientError && (err.status === 403 || err.status === 404) && state.current.draft.isShared) lockDraft({ status: "unavailable" })
+    } finally { statusChecking.current = false }
+  }, [slug, lockDraft])
+
+  // The exact message id survives draft → queued → sent. Other replies must not lock this draft.
+  useEffect(() => {
+    if (!draft.id) return
+    const listener = (event: Event) => {
+      const detail = (event as CustomEvent<ClientRealtimeEvent>).detail
+      if (!detail || detail.conversationId !== state.current.draft.conversationId || detail.data?.messageId !== state.current.draft.id) return
+      if (detail.type === "message.created") {
+        const status = detail.data?.status
+        lockDraft({ status: status === "scheduled" ? "scheduled" : status === "sent" ? "sent" : "queued", actorId: detail.actorId })
+        void checkDraftStatus()
+      } else if (detail.type.startsWith("message.")) void checkDraftStatus()
+    }
+    const focus = () => { if (state.current.draft.isShared || lockedRef.current) void checkDraftStatus() }
+    window.addEventListener("dispatch:realtime", listener)
+    window.addEventListener("focus", focus)
+    const timer = window.setInterval(focus, 5000)
+    focus()
+    return () => { window.removeEventListener("dispatch:realtime", listener); window.removeEventListener("focus", focus); window.clearInterval(timer) }
+  }, [draft.id, draft.isShared, checkDraftStatus, lockDraft])
 
   const signatureHtml = useCallback(
     (id: string | null) => {
@@ -133,6 +192,7 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
 
   const applyServer = useCallback(
     (info: DraftInfo, reason?: string) => {
+      if (lockedRef.current) return
       const next = draftFromInfo(info, state.current.draft.signatureId)
       state.current.draft = next
       state.current.dirty = false
@@ -148,7 +208,7 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
     if (state.current.timer) clearTimeout(state.current.timer)
     state.current.timer = null
     if (state.current.inflight) await state.current.inflight
-    if (conflictRef.current || !state.current.dirty || !state.current.touched) return
+    if (lockedRef.current || conflictRef.current || !state.current.dirty || !state.current.touched) return
     const d = state.current.draft
     if (!d.accountId) return
     state.current.dirty = false
@@ -158,6 +218,7 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
         const info = d.id
           ? await api.put<DraftInfo>(`/api/w/${slug}/drafts/${d.id}`, { ...payload(d), version: d.version })
           : await api.post<DraftInfo>(`/api/w/${slug}/drafts`, payload(d))
+        if (lockedRef.current) return
         const current = state.current.draft
         const next = { ...current, id: info.id, version: info.version, conversationId: info.conversationId, authorId: info.authorId, isShared: info.isShared, collaboratorIds: info.collaboratorIds }
         state.current.draft = next
@@ -169,6 +230,10 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
           if (d.conversationId) void qc.invalidateQueries({ queryKey: inboxKeys.thread(slug, d.conversationId) })
         }
       } catch (err) {
+        const finalized = finalizedLock(err)
+        if (finalized) { state.current.dirty = true; lockDraft(finalized); return }
+        if (lockedRef.current) return
+        if (d.isShared && err instanceof ApiClientError && (err.status === 403 || err.status === 404)) { state.current.dirty = true; lockDraft({ status: "unavailable" }); return }
         if (err instanceof ApiClientError && err.code === "draft_conflict" && err.details) {
           const info = err.details as DraftInfo
           conflictRef.current = info
@@ -176,7 +241,6 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
           state.current.dirty = true
           toast.warning(`${memberName(member(info.lastEditedBy), "A teammate")} updated this draft. Your changes are still here; review both versions.`)
         } else if (err instanceof ApiClientError && err.status === 404) {
-          if (d.isShared) { state.current.dirty = true; toast.error("This shared draft is no longer accessible. Copy your unsaved text before closing."); return }
           // Draft was sent or discarded elsewhere: start over as a new draft
           // (a new message also needs a new conversation).
           const cur = state.current.draft
@@ -196,7 +260,7 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
     state.current.inflight = run
     await run
     state.current.inflight = null
-  }, [slug, payload, qc, member])
+  }, [slug, payload, qc, member, lockDraft])
 
   const schedule = useCallback(() => {
     if (state.current.timer) clearTimeout(state.current.timer)
@@ -205,6 +269,7 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
 
   const update = useCallback(
     (patch: Partial<EmailDraftState>, opts: { touch?: boolean } = {}) => {
+      if (lockedRef.current) return
       const next = { ...state.current.draft, ...patch }
       state.current.draft = next
       state.current.dirty = true
@@ -229,7 +294,7 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
   useEffect(() => {
     const prev = state.current.attachmentIds.join(",")
     state.current.attachmentIds = attachmentIds
-    if (prev !== attKey && (attachmentIds.length || state.current.draft.id)) {
+    if (!lockedRef.current && prev !== attKey && (attachmentIds.length || state.current.draft.id)) {
       state.current.dirty = true
       state.current.touched = true
       schedule()
@@ -252,7 +317,7 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
   /** Apply a newer server version (shared drafts edited by teammates). */
   const syncRemote = useCallback(
     (info: DraftInfo | undefined) => {
-      if (!info || info.id !== state.current.draft.id) return
+      if (lockedRef.current || !info || info.id !== state.current.draft.id) return
       if (info.version <= state.current.draft.version || state.current.dirty || state.current.inflight) return
       applyServer(info)
     },
@@ -260,14 +325,15 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
   )
 
   const ensureSaved = useCallback(async () => {
+    if (lockedRef.current) throw new Error("This message is no longer an editable draft")
     if (!state.current.draft.id) { state.current.touched = true; state.current.dirty = true }
     await save()
-    if (conflictRef.current || state.current.dirty || !state.current.draft.id) throw new Error("Save the draft before managing collaborators")
+    if (lockedRef.current || conflictRef.current || state.current.dirty || !state.current.draft.id) throw new Error("Save the draft before managing collaborators")
     return state.current.draft
   }, [save])
   const resolveConflict = useCallback((keepMine: boolean) => {
     const info = conflictRef.current
-    if (!info) return
+    if (lockedRef.current || !info) return
     conflictRef.current = null
     setConflict(null)
     if (!keepMine) { applyServer(info); return }
@@ -280,12 +346,13 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
   }, [applyServer, save])
 
   const discard = useCallback(async () => {
+    if (lockedRef.current) throw new Error("This message is no longer an editable draft")
     if (state.current.timer) clearTimeout(state.current.timer)
     state.current.timer = null
     state.current.dirty = false
     if (state.current.inflight) await state.current.inflight
     const id = state.current.draft.id
-    if (!id) return
+    if (!id || lockedRef.current) return
     try {
       await api.delete(`/api/w/${slug}/drafts/${id}`)
     } catch (err) {
@@ -303,6 +370,7 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
       if (state.current.timer) clearTimeout(state.current.timer)
       state.current.timer = null
       if (state.current.inflight) await state.current.inflight
+      if (lockedRef.current) return void toast.info("This message is no longer an editable draft")
       if (conflictRef.current) return void toast.error("Resolve the draft editing conflict before sending")
       const d = state.current.draft
       const recipients = [...d.to, ...d.cc, ...d.bcc]
@@ -327,16 +395,20 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
         showSendToast(slug, result, { onUndone: (info) => reopenDraft(info) })
         cbs.current.onSent(result, { close: !!opts.close })
       } catch (err) {
+        const finalized = finalizedLock(err)
+        if (finalized) { lockDraft(finalized); return }
+        if (d.isShared && err instanceof ApiClientError && (err.status === 403 || err.status === 404)) { lockDraft({ status: "unavailable" }); return }
+        if (d.isShared) void checkDraftStatus()
         if (err instanceof ApiClientError && err.code === "draft_conflict" && err.details) { conflictRef.current = err.details as DraftInfo; setConflict(conflictRef.current); state.current.dirty = true }
         toast.error(err instanceof Error ? err.message : "Could not send")
       } finally {
         setSending(false)
       }
     },
-    [slug, payload, qc]
+    [slug, payload, qc, lockDraft, checkDraftStatus]
   )
 
-  return { draft, update, save, send, discard, syncRemote, saving, sending, lastSavedAt, signatureHtml, ensureSaved, conflict, resolveConflict }
+  return { draft, update, save, send, discard, syncRemote, saving, sending, lastSavedAt, signatureHtml, ensureSaved, conflict, resolveConflict, locked }
 }
 
 /** After an undo: bring the draft back into a composer. */

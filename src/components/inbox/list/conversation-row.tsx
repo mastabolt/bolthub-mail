@@ -28,12 +28,13 @@ export type RowProps = {
 
 function Senders({ item }: { item: ConversationListItem }) {
   const { account } = useInbox()
-  const names = item.participants.slice(0, 3).map((p) => (item.participants.length > 1 ? shortName(p) : participantName(p)))
+  const participants = item.sentPreview?.to ?? item.participants
+  const names = participants.slice(0, 3).map((p) => (participants.length > 1 ? shortName(p) : participantName(p)))
   if (names.length) {
-    const more = item.participants.length - names.length
+    const more = participants.length - names.length
     return (
       <>
-        {item.lastDirection === "outbound" && <span className="font-normal text-muted-foreground">To: </span>}
+        {(item.sentPreview || item.lastDirection === "outbound") && <span className="font-normal text-muted-foreground">To: </span>}
         {names.join(", ")}
         {more > 0 && <span className="font-normal text-muted-foreground"> +{more}</span>}
       </>
@@ -65,7 +66,9 @@ export const ConversationRow = memo(function ConversationRow({
   const snoozed = item.snoozedUntil && new Date(item.snoozedUntil).getTime() > now
   const labels = item.labelIds.map((id) => label(id)).filter(Boolean)
   const assigneeNames = item.assigneeIds.map(id => id === meId ? "Me" : memberName(member(id), "Unavailable member"))
-  const lead = item.participants[0] ?? item.lastFrom
+  const lead = item.sentPreview?.to[0] ?? item.participants[0] ?? item.lastFrom
+  const sentBy = item.sentPreview?.authorId ? memberName(member(item.sentPreview.authorId), "Unavailable member") : "Not recorded"
+  const sentLabel = item.sentPreview?.status === "sent" ? "Sent by" : item.sentPreview?.status === "failed" ? "Failed send by" : "Sending by"
 
   const directMember = isChat && !item.subject ? member(item.chatMemberIds.find((id) => id !== meId)) : undefined
   const chatTitle = isChat ? (item.subject ? item.subject : memberName(directMember, "Direct message")) : ""
@@ -199,8 +202,8 @@ export const ConversationRow = memo(function ConversationRow({
             {acc && !isChat && (
               <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: acc.color }} title={acc.name} aria-hidden />
             )}
-            <time className={cn("shrink-0 font-mono text-[11px] tabular-nums", item.unread ? "text-foreground" : "text-muted-foreground")} dateTime={item.lastActivityAt}>
-              {listTime(item.lastActivityAt)}
+            <time className={cn("shrink-0 font-mono text-[11px] tabular-nums", item.unread ? "text-foreground" : "text-muted-foreground")} dateTime={item.sentPreview?.at ?? item.lastActivityAt}>
+              {listTime(item.sentPreview?.at ?? item.lastActivityAt)}
             </time>
           </div>
 
@@ -216,7 +219,7 @@ export const ConversationRow = memo(function ConversationRow({
           )}
 
           <div className="mt-0.5 flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">{item.snippet || " "}</span>
+            <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground">{item.sentPreview?.snippet || item.snippet || " "}</span>
             <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
               {snoozed && (
                 <span className="flex items-center gap-0.5 text-[11px] text-amber-600 dark:text-amber-400" title={`Snoozed until ${untilLabel(item.snoozedUntil)}`}>
@@ -234,6 +237,8 @@ export const ConversationRow = memo(function ConversationRow({
               )}
             </span>
           </div>
+
+          {item.sentPreview && <div className="mt-1 truncate text-[11px] font-medium text-muted-foreground" title={`${sentLabel} ${sentBy}`}>{sentLabel} {sentBy}</div>}
 
           {(labels.length > 0 || (!isChat && item.assigneeIds.length > 0)) && (
             <div className="mt-1.5 flex items-center gap-1">

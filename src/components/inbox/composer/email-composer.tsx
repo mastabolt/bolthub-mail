@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Maximize2, Minimize2, Trash2, Users, X } from "lucide-react"
+import { CheckCircle2, Lock, Maximize2, Minimize2, Trash2, Users, X } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -134,6 +134,7 @@ export function EmailComposer({
   }
 
   useEffect(() => syncRemote(serverDraft), [serverDraft, syncRemote])
+  useEffect(() => { if (d.locked) { editor?.setEditable(false); setSharing(false) } }, [d.locked, editor])
   useEffect(() => onDraftChange?.(draft), [draft, onDraftChange])
 
   // Escape closes the composer (the draft is kept).
@@ -144,6 +145,7 @@ export function EmailComposer({
       if (target?.closest('[role="dialog"]') && variant === "inline") return
       if (!target?.closest("[data-email-composer]")) return
       e.preventDefault()
+      if (d.locked) { onClose(); return }
       if (d.conflict) { toast.warning("Resolve the draft conflict before closing"); return }
       void d.save()
       onClose()
@@ -165,7 +167,20 @@ export function EmailComposer({
     return `${names.join(", ")} ${names.length === 1 ? "is" : "are"} writing a reply`
   }, [coEditors, meId, member])
   const lastEditor = draft.isShared && serverDraft?.lastEditedBy && serverDraft.lastEditedBy !== meId ? member(serverDraft.lastEditedBy) : undefined
-  const canSend = !d.sending && !uploads.uploading && !d.conflict
+  const canSend = !d.sending && !uploads.uploading && !d.conflict && !d.locked
+
+  if (d.locked) {
+    const actor = d.locked.actorId ? (d.locked.actorId === meId ? "you" : memberName(member(d.locked.actorId), "a teammate")) : null
+    const status = d.locked.status
+    const title = status === "sent" ? "This message has been sent" : status === "scheduled" ? "This message has been scheduled" : status === "failed" ? "Sending failed — the draft is closed" : status === "unavailable" ? "This draft is no longer editable" : "This message is being sent"
+    const recovery = editor?.getText() ?? ""
+    return <section role="status" aria-live="polite" data-email-composer className="flex min-h-0 flex-col gap-3 overflow-auto rounded-xl border bg-card p-4">
+      <div className="flex items-center gap-2 text-sm font-semibold">{status === "sent" ? <CheckCircle2 className="size-5 text-emerald-600" /> : <Lock className="size-5 text-muted-foreground" />}{title}</div>
+      <p className="text-xs text-muted-foreground">{actor && status !== "unavailable" ? `Sender: ${actor}. ` : ""}This editor is locked to prevent duplicate sending or changes to the outgoing message. {status === "failed" ? "Check the message in Sent for its delivery status." : "You can close this window and view the conversation."}</p>
+      {recovery && <details className="rounded-md border p-2 text-xs"><summary className="cursor-pointer font-medium">Recover text from your editor</summary><textarea aria-label="Local draft text" readOnly value={recovery} className="mt-2 min-h-20 w-full resize-y rounded border bg-background p-2" /><p className="text-muted-foreground">Copy anything you still need before closing. This text has not been sent again.</p></details>}
+      <div className="flex justify-end"><Button size="sm" onClick={onClose}>Close editor</Button></div>
+    </section>
+  }
 
   return (
     <div

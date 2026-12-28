@@ -195,7 +195,7 @@ function ComposeFromUrl() {
       else inboxUI.openComposer(info.conversationId, info.mode, { draft: info })
     }).catch(err => {
       if (!active) return
-      if (err instanceof ApiClientError && (err.status === 403 || err.status === 404)) {
+      if (err instanceof ApiClientError && (err.status === 403 || err.status === 404 || err.code === "draft_finalized")) {
         toast.info("The draft was sent, discarded, or is no longer shared with you. The email conversation is open.")
       } else {
         toast.error("Could not open the shared draft. Please retry the notification.")

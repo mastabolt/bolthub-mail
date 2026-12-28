@@ -124,6 +124,8 @@ export type ConversationListItem = {
   /** Latest message sender (for the list "from" column) */
   lastFrom: Participant | null
   lastDirection: "inbound" | "outbound" | null
+  /** Latest visible outgoing item (Sent box only). */
+  sentPreview?: { authorId: string | null; status: "sent" | "queued" | "sending" | "failed"; to: Participant[]; at: string; snippet: string | null } | null
   messageCount: number
   commentCount: number
   hasAttachments: boolean

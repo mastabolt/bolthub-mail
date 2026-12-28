@@ -187,11 +187,20 @@ function subjectFor(mode: DraftMode, input: string, base: string) {
 
 /* ---------------------------------- Drafts --------------------------------- */
 
+function finalizedDraftError(message: typeof schema.messages.$inferSelect) {
+  return new ApiError(409, "This message is no longer an editable draft", "draft_finalized", { status: message.status, actorId: message.authorId })
+}
+
 async function loadEditableDraft(ctx: Ctx, scope: InboxScope, draftId: string) {
-  const draft = await db.query.messages.findFirst({ where: and(eq(m.id, draftId), eq(m.orgId, ctx.org.id), eq(m.status, "draft")) })
+  const draft = await db.query.messages.findFirst({ where: and(eq(m.id, draftId), eq(m.orgId, ctx.org.id)) })
   if (!draft) throw new ApiError(404, "Draft not found", "not_found")
   const row = await loadOneAccessible(ctx, scope, draft.conversationId)
   if (!row) throw new ApiError(404, "Draft not found", "not_found")
+  // Only disclose the lifecycle of an outgoing message in an accessible mailbox.
+  if (draft.status !== "draft") {
+    if (draft.direction !== "outbound" || !atLeast(row.level, "reply") || !draft.accountId || !scope.access.get(draft.accountId) || scope.access.get(draft.accountId) === "read") throw new ApiError(404, "Draft not found", "not_found")
+    throw finalizedDraftError(draft)
+  }
   const mine = draft.authorId === ctx.user.id
   if (!canAccessDraft(draft, ctx.user.id, atLeast(row.level, "reply") && !!draft.accountId && scope.access.get(draft.accountId) !== undefined && scope.access.get(draft.accountId) !== "read")) throw new ApiError(403, "This draft belongs to someone else", "forbidden")
   return { draft, conversation: row.conversation, level: row.level, mine }
@@ -246,6 +255,11 @@ export async function setDraftCollaborators(ctx: Ctx, scope: InboxScope, id: str
   await publish({ orgId: ctx.org.id, type: "draft.updated", conversationId: conversation.id, actorId: ctx.user.id, ...(previous === null && draft.isSharedDraft ? {} : { userIds: recipients }), data: { draftId: id } })
   if (added.length) await publish({ orgId: ctx.org.id, type: "notification.created", userIds: added, actorId: ctx.user.id, conversationId: conversation.id })
   return getDraft(ctx, scope, id)
+}
+
+export async function getDraftStatus(ctx: Ctx, scope: InboxScope, draftId: string) {
+  await loadEditableDraft(ctx, scope, draftId)
+  return { status: "draft" as const }
 }
 
 export async function getDraft(ctx: Ctx, scope: InboxScope, draftId: string): Promise<DraftInfo> {
@@ -562,7 +576,11 @@ export async function sendMessage(ctx: Ctx, scope: InboxScope, input: SendInput)
         .set({ ...values, isSharedDraft: false })
         .where(and(eq(m.id, draft.id), eq(m.status, "draft"), eq(m.draftVersion, draft.draftVersion)))
         .returning()
-      if (!updated) throw new ApiError(409, "This draft changed or was already sent; review it before sending", "draft_conflict")
+      if (!updated) {
+        const current = await tx.query.messages.findFirst({ where: and(eq(m.id, draft.id), eq(m.orgId, ctx.org.id)) })
+        if (current && current.status !== "draft") throw finalizedDraftError(current)
+        throw new ApiError(409, "This draft changed or was already sent; review it before sending", "draft_conflict")
+      }
       message = updated
     } else {
       const [inserted] = await tx
@@ -611,7 +629,7 @@ export async function sendMessage(ctx: Ctx, scope: InboxScope, input: SendInput)
     // No undo window: wake the worker now instead of waiting for its next poll.
     await db.execute(sql`select pg_notify('dispatch_jobs', 'message.send')`).catch(() => {})
   }
-  await publish({ orgId: ctx.org.id, type: "message.created", conversationId: result.convId, actorId: me, data: { messageId: result.message.id } })
+  await publish({ orgId: ctx.org.id, type: "message.created", conversationId: result.convId, actorId: me, data: { messageId: result.message.id, status: result.message.status } })
   return {
     message: toThreadMessage(ctx.org.slug, result.message, result.atts),
     conversationId: result.convId,

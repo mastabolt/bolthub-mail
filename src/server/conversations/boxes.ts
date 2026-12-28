@@ -63,6 +63,13 @@ export function myMessageSql(userId: string, statuses: string[], direction?: "ou
   return sql`exists (select 1 from messages m where m.conversation_id = ${CONV_ID} and m.author_id = ${userId} and m.status::text in (${list})${direction ? sql` and m.direction = ${direction}` : sql``})`
 }
 
+/** Sent mail is shared within authorized mailboxes; pending/failed sends remain sender-only. */
+export function sentMessageSql(userId: string, accountIds: string[]): SQL {
+  if (!accountIds.length) return sql`false`
+  const accounts = sql.join(accountIds.map(id => sql`${id}::uuid`), sql`, `)
+  return sql`m.conversation_id = ${CONV_ID} and m.org_id = "conversations"."org_id" and m.account_id in (${accounts}) and m.direction = 'outbound' and (m.status = 'sent' or (m.author_id = ${userId} and m.status in ('queued', 'sending', 'failed')))`
+}
+
 export function teamSql(orgId: string, teamId: string): SQL {
   return or(
     eq(c.teamId, teamId),
@@ -120,7 +127,7 @@ export function boxBaseSql(ctx: Ctx, scope: InboxScope, box: ParsedBox): SQL {
         case "scheduled":
           return and(eq(c.isTrash, false), myMessageSql(me, ["scheduled"]))!
         case "sent":
-          return and(eq(c.isTrash, false), myMessageSql(me, ["queued", "sending", "sent", "failed"], "outbound"))!
+          return and(emailSql, eq(c.isTrash, false), sql`exists (select 1 from messages m where ${sentMessageSql(me, scope.accountIds)})`)!
         case "all":
           return and(emailSql, activeSql, hasMessagesSql)!
         case "closed":

@@ -1,6 +1,6 @@
 import { json, parseJson, route } from "@/server/api"
 import { assertUuid, inboxContext } from "@/server/conversations/context"
-import { discardDraft, draftSchema, getDraft, saveDraft } from "@/server/conversations/messages"
+import { discardDraft, draftSchema, getDraft, getDraftStatus, saveDraft } from "@/server/conversations/messages"
 
 type P = { slug: string; id: string }
 
@@ -8,7 +8,9 @@ type P = { slug: string; id: string }
 export const GET = route<P>(async (req, { params }) => {
   const { slug, id } = await params
   const { ctx, scope } = await inboxContext(req, slug)
-  return json(await getDraft(ctx, scope, assertUuid(id, "Draft")))
+  const draftId = assertUuid(id, "Draft")
+  if (new URL(req.url).searchParams.get("status") === "1") return json(await getDraftStatus(ctx, scope, draftId))
+  return json(await getDraft(ctx, scope, draftId))
 })
 
 /**
