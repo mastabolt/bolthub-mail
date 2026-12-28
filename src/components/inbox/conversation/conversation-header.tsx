@@ -23,6 +23,7 @@ import {
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
+  SquareCheckBig,
   Star,
   Tag,
   Trash2,
@@ -142,7 +143,7 @@ function Hint({ action }: { action: ShortcutAction }) {
 }
 
 export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails, commentsOpen, commentCount, onToggleComments }: { conv: ConversationDetail; cmd: ConversationCommands; detailsOpen: boolean; onToggleDetails: () => void; commentsOpen: boolean; commentCount: number; onToggleComments: () => void }) {
-  const { account, team, label, member, meId, bootstrap } = useInbox()
+  const { account, team, label, member, meId, bootstrap, slug } = useInbox()
   const { can } = useOrg()
   const hint = useShortcutHint()
   const picker = useInboxUI((s) => s.picker)
@@ -157,6 +158,8 @@ export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails, co
   const labels = conv.labelIds.map((id) => label(id)).filter(Boolean)
   const assignees = conv.assigneeIds.map((id) => member(id)).filter(Boolean)
   const canDelete = can("conversations.delete")
+  const showCreateTask = slug === "bolthub" && conv.kind === "email"
+  const createTask = () => window.dispatchEvent(new Event("bolthub:open-email-tasks"))
 
   return (
     <header className="relative shrink-0 border-b bg-card/80 backdrop-blur supports-backdrop-filter:bg-card/70 print:border-0">
@@ -250,6 +253,12 @@ export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails, co
             </HeaderButton>
           )}
 
+          {showCreateTask && (
+            <Button variant="outline" size="sm" className="max-md:hidden shrink-0 gap-1.5" onClick={createTask} aria-label="Create task from email">
+              <SquareCheckBig className="size-4" /> Create task
+            </Button>
+          )}
+
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon-sm" className="max-md:size-10" aria-label="More actions">
@@ -257,6 +266,7 @@ export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails, co
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-60">
+              {showCreateTask && <DropdownMenuItem onSelect={createTask}><SquareCheckBig /> Create task from email</DropdownMenuItem>}
               {writable && (
                 <DropdownMenuItem onSelect={cmd.toggleStatus} className="md:hidden">
                   {conv.status === "closed" ? <RotateCcw /> : <CircleCheck />} {conv.status === "closed" ? "Reopen" : "Close"}

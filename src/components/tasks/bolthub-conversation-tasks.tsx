@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button"
 import { useOrg } from "@/components/app/org-provider"
 
 type Task = { id: string; title: string; status: string; workspace_scope: string; due_date?: string | null }
-type TaskResponse = { ok: boolean; configured: boolean; scopes: string[]; tasks: Task[]; pendingCount: number; error?: string }
+type Person = { id: string; name: string }
+type Priority = "low" | "medium" | "high" | "urgent"
+type TaskResponse = { ok: boolean; configured: boolean; scopes: string[]; tasks: Task[]; pendingCount: number; subject?: string; peopleByScope?: Record<string, Person[]>; error?: string }
 const scopeName = (scope: string) => (({ "eha-properties": "EHA Properties", "camet-travel": "Camet Travel", nutreevit: "Nutreevit", personal: "Personal", family: "Family" } as Record<string, string>)[scope] || scope)
 
 export function BoltHubConversationTasks({ conversationId, initialAdding = false }: { conversationId: string; initialAdding?: boolean }) {
@@ -17,6 +19,9 @@ export function BoltHubConversationTasks({ conversationId, initialAdding = false
   const [title, setTitle] = useState("")
   const [scope, setScope] = useState("")
   const [dueDate, setDueDate] = useState("")
+  const [priority, setPriority] = useState<Priority>("medium")
+  const [assigneeId, setAssigneeId] = useState("")
+  const [notice, setNotice] = useState("")
   const [saving, setSaving] = useState(false)
   const [revision, setRevision] = useState(0)
   const guard = useRef(false)
@@ -31,6 +36,7 @@ export function BoltHubConversationTasks({ conversationId, initialAdding = false
         if (!r.ok || !result.ok) throw new Error(result.error || "Connect your BoltHub account")
         if (!controller.signal.aborted) {
           setData(result)
+          setTitle(current => current || result.subject || "")
           setScope(current => result.scopes.includes(current) ? current : "")
         }
       }).catch(() => {
@@ -44,17 +50,18 @@ export function BoltHubConversationTasks({ conversationId, initialAdding = false
 
   async function addTask(e: React.FormEvent) {
     e.preventDefault()
-    if (guard.current || !title.trim() || !data?.configured || !data.scopes.includes(scope)) return
-    guard.current = true; setSaving(true); setError("")
+    if (guard.current || !title.trim() || !data?.configured || !data.scopes.includes(scope) ||
+        (assigneeId && !data.peopleByScope?.[scope]?.some(person => person.id === assigneeId))) return
+    guard.current = true; setSaving(true); setError(""); setNotice("")
     try {
       const r = await fetch(url, {
         method: "POST", credentials: "include", cache: "no-store",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: title.trim(), scope, dueDate: dueDate || null })
+        body: JSON.stringify({ title: title.trim(), scope, dueDate: dueDate || null, priority, assigneeId: assigneeId || null })
       })
       const result = await r.json()
       if (!r.ok || !result.ok) throw new Error(result.error || "Task could not be created")
-      setTitle(""); setDueDate(""); setAdding(false); setRevision(n => n + 1)
+      setTitle(""); setDueDate(""); setPriority("medium"); setAssigneeId(""); setAdding(false); setNotice("Task created in BoltTasks."); setRevision(n => n + 1)
     } catch (err) { setError(err instanceof Error ? err.message : "Task could not be created") }
     finally { guard.current = false; setSaving(false) }
   }
@@ -64,6 +71,7 @@ export function BoltHubConversationTasks({ conversationId, initialAdding = false
       <a href="https://bolthub.net/bolthub/tasks" className="text-xs text-muted-foreground hover:underline">View all tasks ↗</a>
       <Button type="button" variant="ghost" size="icon-sm" title="Add BoltHub task" aria-label="Add BoltHub task" disabled={!data?.configured || !data.scopes.length} onClick={() => setAdding(v => !v)}><Plus /></Button>
     </div>
+    {notice && <p role="status" className="text-xs font-medium text-foreground">{notice}</p>}
     {error && <p role="alert" className="text-xs text-destructive">{error} <button type="button" onClick={() => setRevision(n => n + 1)} className="underline">Retry</button></p>}
     {!data && !error && <p className="text-xs text-muted-foreground">Loading tasks…</p>}
     {data && !data.configured && <p className="text-xs text-muted-foreground">Vikunja is not configured. No tasks will be created.</p>}
@@ -74,9 +82,14 @@ export function BoltHubConversationTasks({ conversationId, initialAdding = false
     </div>)}
     {!!data?.pendingCount && <p className="text-xs text-muted-foreground">{data.pendingCount} older tasks awaiting sync.</p>}
     {adding && data?.configured && <form onSubmit={addTask} className="space-y-2 rounded-md border p-2">
-      <input required maxLength={300} value={title} onChange={e => setTitle(e.target.value)} placeholder="Task title" aria-label="Task title" className="w-full rounded border bg-background px-2 py-1.5"/>
-      <select required aria-label="BoltHub workspace" value={scope} onChange={e => setScope(e.target.value)} className="w-full rounded border bg-background p-1.5"><option value="">Choose workspace</option>{data?.scopes.map(s => <option value={s} key={s}>{scopeName(s)}</option>)}</select>
-      <input type="date" aria-label="Due date" value={dueDate} onChange={e => setDueDate(e.target.value)} className="w-full rounded border bg-background p-1.5"/>
+      <label className="block space-y-1"><span className="font-medium">Task title</span><input required maxLength={300} value={title} onChange={e => setTitle(e.target.value)} placeholder="Task title" disabled={saving} className="w-full rounded border bg-background px-2 py-1.5"/></label>
+      <label className="block space-y-1"><span className="font-medium">Workspace</span><select required value={scope} onChange={e => { setScope(e.target.value); setAssigneeId("") }} disabled={saving} className="w-full rounded border bg-background p-1.5"><option value="">Choose workspace</option>{data.scopes.map(s => <option value={s} key={s}>{scopeName(s)}</option>)}</select></label>
+      <label className="block space-y-1"><span className="font-medium">Assignee</span><select value={assigneeId} onChange={e => setAssigneeId(e.target.value)} disabled={!scope || saving || !data.peopleByScope} className="w-full rounded border bg-background p-1.5"><option value="">Unassigned</option>{(data.peopleByScope?.[scope] || []).map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block space-y-1"><span className="font-medium">Priority</span><select value={priority} onChange={e => setPriority(e.target.value as Priority)} disabled={saving} className="w-full rounded border bg-background p-1.5"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
+        <label className="block space-y-1"><span className="font-medium">Due date</span><input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} disabled={saving} className="w-full rounded border bg-background p-1.5"/></label>
+      </div>
+      <p className="text-xs text-muted-foreground">A link to this email will be saved with the task. Choose the appropriate workspace.</p>
       <div className="flex justify-end gap-1"><Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => setAdding(false)}>Cancel</Button><Button type="submit" size="sm" disabled={saving || !title.trim() || !scope}>{saving ? "Creating…" : "Create task"}</Button></div>
     </form>}
   </div>
