@@ -215,6 +215,19 @@ async function main() {
   await db.insert(schema.comments).values({ orgId: org.id, conversationId: incoming.id, authorId: peer.id, body: "New incoming", createdAt: new Date("2025-01-03") })
   assert.equal((await getBootstrap(mctx, await loadScope(mctx))).counts.chats, 1)
   console.log("[regression] PASS: no unread badge for empty, own-only or deleted-only chats; incoming, read receipt and new message behavior")
+  const { recordChatReceipt } = await import("../src/server/conversations/chat-receipts")
+  const currentChats = await listChats(mctx)
+  const firstUnread = currentChats.find(c => c.id === incoming.id)!.firstUnreadId!
+  const [later] = await db.insert(schema.comments).values({ orgId: org.id, conversationId: incoming.id, authorId: peer.id, body: "Later unseen", createdAt: new Date("2025-01-04") }).returning()
+  const readScope = await loadScope(mctx)
+  assert.equal((await recordChatReceipt(mctx, readScope, incoming.id, {mode:"read",messageId:firstUnread})).unreadCount, 1)
+  assert.equal((await recordChatReceipt(mctx, readScope, incoming.id, {mode:"read",messageId:later.id})).unreadCount, 0)
+  assert.equal((await recordChatReceipt(mctx, readScope, incoming.id, {mode:"read",messageId:firstUnread})).unreadCount, 0)
+  assert.equal((await recordChatReceipt(mctx, readScope, incoming.id, {mode:"unread"})).unreadCount, 1)
+  await assert.rejects(() => recordChatReceipt(mctx, readScope, ownOnly.id, {mode:"read",messageId:later.id}), /No matching chat message/)
+  assert.equal((await recordChatReceipt(mctx, readScope, incoming.id, {mode:"read",messageId:later.id})).unreadCount, 0)
+  console.log("[regression] PASS: bounded monotonic receipts, later unread, manual unread, cross-chat rejection")
+
   // Discussion uses the existing comment store, with no mailbox grants or external sends.
   const { discussEmail, discussionReply, mirrorDiscussionReply } = await import("../src/server/conversations/discuss")
   const { eq } = await import("drizzle-orm")

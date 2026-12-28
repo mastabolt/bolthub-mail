@@ -97,7 +97,7 @@ export async function createComment(
       })
       .where(eq(schema.conversations.id, conversationId))
     // The author has seen everything; commenting follows the conversation.
-    await upsertUserState(tx, conversationId, me, { lastReadAt: now, unread: false, ...(isChat ? {} : { following: true }) })
+    if (!isChat) await upsertUserState(tx, conversationId, me, { lastReadAt: now, unread: false, following: true })
     if (!isChat) for (const uid of mentions) await upsertUserState(tx, conversationId, uid, { following: true })
     if (linkedReply) mirrorId = await mirrorDiscussionReply(tx, ctx, conv, created!.id, linkedReply)
     return created!

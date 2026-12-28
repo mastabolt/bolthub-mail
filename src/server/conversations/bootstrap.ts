@@ -105,6 +105,10 @@ export async function listChats(ctx: Ctx): Promise<ChatSummary[]> {
         ORDER BY cm.created_at DESC, cm.id DESC LIMIT 1
       )`,
       unread: sql<boolean>`${unreadSql(me)}`,
+      lastReadAt: sql<string | null>`(select to_char(st.last_read_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from conversation_user_state st where st.conversation_id = "conversations"."id" and st.user_id = ${me}::uuid)`,
+      unreadCount: sql<number>`(select count(*)::int from comments cm where cm.conversation_id = "conversations"."id" and cm.org_id = "conversations"."org_id" and cm.deleted_at is null and cm.author_id is distinct from ${me}::uuid and not exists (select 1 from conversation_user_state st where st.conversation_id = cm.conversation_id and st.user_id = ${me}::uuid and st.last_read_at >= cm.created_at))`,
+      firstUnreadId: sql<string | null>`(select cm.id from comments cm where cm.conversation_id = "conversations"."id" and cm.org_id = "conversations"."org_id" and cm.deleted_at is null and cm.author_id is distinct from ${me}::uuid and not exists (select 1 from conversation_user_state st where st.conversation_id = cm.conversation_id and st.user_id = ${me}::uuid and st.last_read_at >= cm.created_at) order by cm.created_at, cm.id limit 1)`,
+      readBy: sql<Array<{ userId: string; lastReadAt: string }>>`coalesce((select json_agg(json_build_object('userId', st.user_id, 'lastReadAt', st.last_read_at)) from conversation_user_state st where st.conversation_id = "conversations"."id" and st.user_id = any("conversations"."chat_member_ids") and st.last_read_at is not null), '[]'::json)`,
     })
     .from(c)
     .where(and(eq(c.orgId, ctx.org.id), eq(c.kind, "chat"), isNull(c.mergedIntoId), sql`${me}::uuid = any(${c.chatMemberIds})`, managed?inArray(c.id,policy!.chatIds):undefined))
@@ -121,6 +125,10 @@ export async function listChats(ctx: Ctx): Promise<ChatSummary[]> {
       memberIds: r.memberIds,
       isDirect: !r.subject && r.memberIds.length === 2,
       unread: Boolean(r.unread),
+      unreadCount: Number(r.unreadCount),
+      firstUnreadId: r.firstUnreadId,
+      lastReadAt: r.lastReadAt,
+      readBy: r.readBy,
       lastActivityAt: latest ? new Date(latest.createdAt).toISOString() : r.createdAt.toISOString(),
       snippet,
       lastMessageOwn: latest?.authorId ? latest.authorId === me : null,

@@ -7,7 +7,7 @@ import { getAccountAccess, filterVisibleRecipients } from "@/server/access"
 import { publish } from "@/server/realtime"
 import { notify } from "@/server/notifications"
 import { loadOneAccessible, type Ctx, type InboxScope } from "./scope"
-import { upsertUserState, actorName } from "./mutations"
+import { actorName } from "./mutations"
 import { sanitizeCommentHtml } from "./sanitize"
 
 export const discussSchema = z.object({ chatId: z.uuid(), requestId: z.uuid(), note: z.string().trim().max(2000).default(""), syncReplies: z.boolean().default(true) })
@@ -38,7 +38,6 @@ async function assertAudience(ctx: Ctx, email: Conv, chat: Conv) {
 async function insertInternal(tx: Tx, ctx: Ctx, conv: Conv, body: string, parentId: string | null = null) {
   const [comment] = await tx.insert(schema.comments).values({ orgId: ctx.org.id, conversationId: conv.id, authorId: ctx.user.id, body, mentions: [], parentId }).returning()
   await tx.update(schema.conversations).set({ commentCount: sql`${schema.conversations.commentCount} + 1`, lastActivityAt: new Date(), ...(conv.kind === "chat" ? { snippet: "Discussed an email" } : {}) }).where(eq(schema.conversations.id, conv.id))
-  if (conv.kind === "chat") await upsertUserState(tx, conv.id, ctx.user.id, { lastReadAt: new Date(), unread: false })
   return comment!
 }
 

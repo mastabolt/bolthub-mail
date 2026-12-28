@@ -70,6 +70,10 @@ export type ChatSummary = {
   memberIds: string[]
   isDirect: boolean
   lastMessageOwn?: boolean | null
+  unreadCount?: number
+  firstUnreadId?: string | null
+  lastReadAt?: string | null
+  readBy?: { userId: string; lastReadAt: string }[]
   unread: boolean
   lastActivityAt: string
   snippet: string

@@ -285,7 +285,7 @@ export async function getThread(ctx: Ctx, scope: InboxScope, id: string): Promis
       .select()
       .from(schema.comments)
       .where(and(eq(schema.comments.conversationId, id), isNull(schema.comments.deletedAt)))
-      .orderBy(asc(schema.comments.createdAt)),
+      .orderBy(asc(schema.comments.createdAt), asc(schema.comments.id)),
     db
       .select()
       .from(schema.conversationEvents)
