@@ -73,10 +73,11 @@ async function main() {
   // Exercise the actual managed policy consumer without a network request or live credentials.
   process.env.BOLTHUB_DISPATCH_SSO_SECRET = "fixture-only-not-a-real-credential-00000000"
   let authorized = true
+  let permittedChats = [chat.id]
   globalThis.fetch = async (input) => {
     assert.equal(String(input), "https://auth.bolthub.net/api/bolthub/internal/dispatch/managed-policy")
     return authorized ? Response.json({ active: true, managed: true, mail: true, chat: true,
-      mailboxes: [allowed.email], chatIds: [chat.id], peerIds: [peer.id] }) : new Response(null, { status: 403 })
+      mailboxes: [allowed.email], chatIds: permittedChats, peerIds: [peer.id] }) : new Response(null, { status: 403 })
   }
   const mctx = { org, user: managed, permissions: new Set(perms) }
   const mscope = await loadScope(mctx)
@@ -190,6 +191,30 @@ async function main() {
   })
   assert.deepEqual(afterRevocation.items, [], "A pagination cursor must not preserve revoked access")
   console.log("[regression] PASS: 126 emails across three pages, employee and administrator, both sort directions, tied timestamps and revoked access")
+  const [empty, ownOnly, deletedOnly, incoming] = await db.insert(schema.conversations).values(
+    ["Empty", "Own only", "Deleted only", "Incoming"].map((subject, i) => ({
+      orgId: org.id, number: 2000 + i, kind: "chat" as const, subject,
+      chatMemberIds: [managed.id, peer.id], commentCount: i ? 1 : 0,
+    }))
+  ).returning()
+  await db.insert(schema.comments).values([
+    { orgId: org.id, conversationId: ownOnly.id, authorId: managed.id, body: "Own message" },
+    { orgId: org.id, conversationId: deletedOnly.id, authorId: peer.id, body: "Deleted", deletedAt: new Date() },
+    { orgId: org.id, conversationId: incoming.id, authorId: peer.id, body: "Incoming", createdAt: new Date("2025-01-01") },
+  ])
+  authorized = true
+  permittedChats = [empty.id, ownOnly.id, deletedOnly.id, incoming.id]
+  const chatScope = await loadScope(mctx)
+  const chatBootstrap = await getBootstrap(mctx, chatScope)
+  assert.deepEqual(chatBootstrap.chats.filter(c => c.unread).map(c => c.id), [incoming.id])
+  assert.equal(chatBootstrap.counts.chats, 1)
+  await db.insert(schema.conversationUserState).values({ conversationId: incoming.id, userId: managed.id, lastReadAt: new Date("2025-01-02") })
+  const afterRead = await getBootstrap(mctx, await loadScope(mctx))
+  assert.equal(afterRead.counts.chats, 0)
+  assert(afterRead.chats.every(c => !c.unread))
+  await db.insert(schema.comments).values({ orgId: org.id, conversationId: incoming.id, authorId: peer.id, body: "New incoming", createdAt: new Date("2025-01-03") })
+  assert.equal((await getBootstrap(mctx, await loadScope(mctx))).counts.chats, 1)
+  console.log("[regression] PASS: no unread badge for empty, own-only or deleted-only chats; incoming, read receipt and new message behavior")
   await db.$client.end()
 }
 

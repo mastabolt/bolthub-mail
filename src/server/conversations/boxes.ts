@@ -19,7 +19,21 @@ export const CONV_ID = sql.raw(`"conversations"."id"`)
 const CONV_LAST_ACTIVITY = sql.raw(`"conversations"."last_activity_at"`)
 
 export function unreadSql(userId: string): SQL {
-  return sql`not exists (select 1 from conversation_user_state s where s.conversation_id = ${CONV_ID} and s.user_id = ${userId} and s.last_read_at is not null and s.last_read_at >= ${CONV_LAST_ACTIVITY})`
+  // A new channel is not a message. Only a surviving incoming chat comment
+  // newer than the viewer's receipt is unread; a deleted or own comment
+  // must not generate a badge. Keep email's existing activity-based semantics.
+  return sql`case when "conversations"."kind" = 'chat' then exists (
+    select 1 from comments cm
+    where cm.conversation_id = ${CONV_ID}
+      and cm.org_id = "conversations"."org_id"
+      and cm.deleted_at is null
+      and cm.author_id is distinct from ${userId}::uuid
+      and not exists (
+        select 1 from conversation_user_state s
+        where s.conversation_id = ${CONV_ID} and s.user_id = ${userId}
+          and s.last_read_at is not null and s.last_read_at >= cm.created_at
+      )
+  ) else not exists (select 1 from conversation_user_state s where s.conversation_id = ${CONV_ID} and s.user_id = ${userId} and s.last_read_at is not null and s.last_read_at >= ${CONV_LAST_ACTIVITY}) end`
 }
 
 export function userFlagSql(userId: string, flag: "starred" | "pinned" | "following" | "muted"): SQL {
