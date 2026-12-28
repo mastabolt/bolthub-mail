@@ -190,24 +190,38 @@ export function ConversationList({ box }: { box: string }) {
     [run]
   )
 
-  // Infinite scroll
+  // Observe the actual scrolling pane, not the top-level viewport. Classic Mail
+  // is embedded cross-origin in BoltHub, where implicit-root observers can miss
+  // the bottom of a nested scroller. Keep a scroll-distance fallback as well.
+  const scroller = useRef<HTMLDivElement>(null)
   const sentinel = useRef<HTMLDivElement>(null)
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = list
+  const { hasNextPage, isFetching, isFetchingNextPage, isFetchNextPageError, isPlaceholderData, fetchNextPage } = list
+  const requestNextPage = useCallback((manual = false) => {
+    if (!hasNextPage || isFetching || isPlaceholderData || (!manual && isFetchNextPageError)) return
+    // Do not cancel another request or allow competing page fetches.
+    void fetchNextPage({ cancelRefetch: false })
+  }, [hasNextPage, isFetching, isPlaceholderData, isFetchNextPageError, fetchNextPage])
+  const checkNearEnd = useCallback(() => {
+    const root = scroller.current
+    if (root && root.clientHeight > 0 && root.scrollHeight - root.scrollTop - root.clientHeight <= 400) {
+      requestNextPage()
+    }
+  }, [requestNextPage])
   useEffect(() => {
+    const root = scroller.current
     const el = sentinel.current
-    if (!el || !hasNextPage) return
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting && !isFetchingNextPage) void fetchNextPage()
-      },
-      { rootMargin: "400px" }
-    )
+    if (!root || !el || !hasNextPage || isFetching || isPlaceholderData || isFetchNextPageError) return
+    // Recheck after a fetch/refetch completes, even if the user hasn't moved.
+    checkNearEnd()
+    if (typeof IntersectionObserver === "undefined") return
+    const io = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) requestNextPage()
+    }, { root, rootMargin: "0px 0px 400px 0px" })
     io.observe(el)
     return () => io.disconnect()
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage])
+  }, [hasNextPage, isFetching, isPlaceholderData, isFetchNextPageError, checkNearEnd, requestNextPage, items.length])
 
   // Keep the keyboard cursor visible
-  const scroller = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const target = cursorId ?? openId
     if (!target) return
@@ -341,7 +355,7 @@ export function ConversationList({ box }: { box: string }) {
               size="icon-sm"
               className="max-md:hidden"
               aria-label="Refresh"
-              onClick={() => void qc.invalidateQueries({ queryKey: inboxKeys.list(slug, box, filters) })}
+              onClick={() => void qc.invalidateQueries({ queryKey: inboxKeys.list(slug, box, filters) }, { cancelRefetch: false })}
             >
               <RefreshCw className={cn(list.isRefetching && !list.isFetchingNextPage && "animate-spin")} />
             </Button>
@@ -349,10 +363,10 @@ export function ConversationList({ box }: { box: string }) {
         )}
       </header>
 
-      <div ref={scroller} role="listbox" data-mail-conversation-list="true" aria-label={info.title} aria-multiselectable className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div ref={scroller} onScroll={checkNearEnd} role="listbox" data-mail-conversation-list="true" aria-label={info.title} aria-multiselectable className="scrollbar-thin min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {list.isPending && list.fetchStatus !== "idle" && Array.from({ length: 8 }, (_, i) => <RowSkeleton key={i} />)}
 
-        {list.isError && (
+        {list.isError && !list.data && (
           <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
             <p className="text-sm font-medium">{list.error.message || "Could not load conversations"}</p>
             <Button variant="outline" size="sm" onClick={() => list.refetch()}>
@@ -419,9 +433,19 @@ export function ConversationList({ box }: { box: string }) {
           </div>
         ))}
 
-        <div ref={sentinel} />
+        <div ref={sentinel} className="h-px" aria-hidden />
         {isFetchingNextPage && <RowSkeleton />}
-        {!hasNextPage && items.length > 20 && (
+        {hasNextPage && !isFetchingNextPage && (
+          <div className="flex flex-col items-center gap-2 px-3 py-4">
+            {isFetchNextPageError && (
+              <p role="status" className="text-center text-xs text-muted-foreground">Older messages could not load. Your loaded messages are still available.</p>
+            )}
+            <Button variant="outline" size="sm" disabled={isFetching || isPlaceholderData} onClick={() => requestNextPage(true)}>
+              {isFetchNextPageError ? "Retry loading older messages" : "Load more messages"}
+            </Button>
+          </div>
+        )}
+        {list.isSuccess && !hasNextPage && items.length > 20 && (
           <p className="py-6 text-center font-mono text-[10.5px] tracking-wider text-muted-foreground uppercase">End of list</p>
         )}
         <div className="h-[calc(env(safe-area-inset-bottom)+5rem)] md:h-[env(safe-area-inset-bottom)]" />

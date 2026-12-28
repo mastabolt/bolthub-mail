@@ -84,7 +84,12 @@ export function useRealtime(slug: string, opts: { meId: string; notificationPref
     const pending = { lists: false, counts: false, bootstrap: false, chats: false, notifications: false, tasks: false, contacts: false, threads: new Set<string>(), allThreads: false }
     const flush = () => {
       flushTimer = null
-      if (pending.lists) void qc.invalidateQueries({ queryKey: inboxKeys.lists(slug) })
+      // Never abort an in-flight older-page request because another email arrived.
+      // Defer the list refresh until outstanding fetches settle, preserving the
+      // invalidation rather than silently dropping it.
+      const listKey = inboxKeys.lists(slug)
+      const deferLists = pending.lists && qc.isFetching({ queryKey: listKey }) > 0
+      if (pending.lists && !deferLists) void qc.invalidateQueries({ queryKey: listKey }, { cancelRefetch: false })
       if (pending.counts) {
         // Unread counts are the most expensive query: refresh at most every 2 seconds.
         countsTimer ??= setTimeout(() => {
@@ -102,6 +107,7 @@ export function useRealtime(slug: string, opts: { meId: string; notificationPref
       else for (const id of pending.threads) void qc.invalidateQueries({ queryKey: inboxKeys.thread(slug, id) })
       pending.lists = pending.counts = pending.bootstrap = pending.chats = pending.notifications = pending.tasks = pending.contacts = pending.allThreads = false
       pending.threads.clear()
+      if (deferLists) { pending.lists = true; flushTimer = setTimeout(flush, 500) }
     }
     const schedule = () => {
       flushTimer ??= setTimeout(flush, 250)
@@ -188,7 +194,7 @@ export function useRealtime(slug: string, opts: { meId: string; notificationPref
         if (disconnectedAt) {
           // We may have missed events while offline: refresh everything.
           disconnectedAt = null
-          void qc.invalidateQueries({ queryKey: inboxKeys.all(slug) })
+          void qc.invalidateQueries({ queryKey: inboxKeys.all(slug) }, { cancelRefetch: false })
         }
       }
       es.onmessage = (msg) => {

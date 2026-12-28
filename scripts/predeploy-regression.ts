@@ -143,6 +143,53 @@ async function main() {
     assert(inbox.items.some(item => item.id === c.id), "Restored mail missing from original mailbox")
   }
   console.log("[regression] PASS: single and bulk Trash moves across three mailboxes, persistence, restore, and permission boundaries")
+  // A managed employee and a workspace administrator must be able to traverse
+  // more than two full pages of a shared mailbox, even with tied timestamps.
+  const paginationRows = await db.insert(schema.conversations).values(
+    Array.from({ length: 125 }, (_, i) => ({
+      orgId: org.id, number: 1000 + i, accountId: allowed.id, subject: "Older fixture " + i,
+      messageCount: 1, lastActivityAt: new Date(Date.UTC(2024, 0, 1, 0, 0, Math.floor(i / 5))),
+    }))
+  ).returning()
+  const idsExpected = new Set([mail.id, ...paginationRows.map(c => c.id)])
+  const adminCtx = { org, user: peer, permissions: new Set([...perms, "inboxes.manage"]) }
+  authorized = true
+  for (const viewer of [adminCtx, mctx]) {
+    for (const sort of ["newest", "oldest"] as const) {
+      let cursor: string | null = null
+      const seen = new Set<string>()
+      let pages = 0
+      do {
+        // Recompute access per page, just as the HTTP route does.
+        const currentScope = await loadScope(viewer)
+        assert(currentScope.accountIds.includes(allowed.id))
+        const page = await listConversations(viewer, currentScope, {
+          box: { kind: "account", id: allowed.id }, filters: { status: "open", sort }, cursor,
+        })
+        assert(page.items.length > 0)
+        for (const item of page.items) {
+          assert(idsExpected.has(item.id), "Pagination exposed an unexpected mailbox row")
+          assert(!seen.has(item.id), "Pagination duplicated an email")
+          seen.add(item.id)
+        }
+        assert(page.nextCursor === null || page.nextCursor !== cursor, "Pagination cursor did not advance")
+        cursor = page.nextCursor
+        assert(++pages <= 4, "Pagination failed to terminate")
+      } while (cursor)
+      assert.equal(pages, 3)
+      assert.deepEqual(seen, idsExpected, "Pagination omitted authorized older email")
+    }
+  }
+  const first = await listConversations(mctx, await loadScope(mctx), {
+    box: { kind: "account", id: allowed.id }, filters: {}, limit: 50,
+  })
+  assert(first.nextCursor)
+  authorized = false
+  const afterRevocation = await listConversations(mctx, await loadScope(mctx), {
+    box: { kind: "account", id: allowed.id }, filters: {}, cursor: first.nextCursor,
+  })
+  assert.deepEqual(afterRevocation.items, [], "A pagination cursor must not preserve revoked access")
+  console.log("[regression] PASS: 126 emails across three pages, employee and administrator, both sort directions, tied timestamps and revoked access")
   await db.$client.end()
 }
 
