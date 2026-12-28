@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm"
 import { db } from "@/server/db"
+import { createDatabaseProbe } from "@/server/db/health-probe"
 import pkg from "../../../../package.json"
 
 /**
@@ -13,23 +14,11 @@ export const dynamic = "force-dynamic"
 
 const DB_TIMEOUT_MS = 3_000
 
-async function checkDatabase(): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    await Promise.race([
-      db.execute(sql`select 1`),
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`timed out after ${DB_TIMEOUT_MS}ms`)), DB_TIMEOUT_MS)
-      }),
-    ])
-    return true
-  } catch (err) {
-    console.error("[health] database check failed:", err instanceof Error ? err.message : err)
-    return false
-  } finally {
-    clearTimeout(timer)
-  }
-}
+const checkDatabase = createDatabaseProbe(
+  () => db.execute(sql`select 1`),
+  DB_TIMEOUT_MS,
+  reason => console.error("[health] database check failed:", reason),
+)
 
 export async function GET() {
   const dbOk = await checkDatabase()
