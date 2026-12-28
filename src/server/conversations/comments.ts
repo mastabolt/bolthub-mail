@@ -12,6 +12,7 @@ import { sanitizeCommentHtml } from "./sanitize"
 import { loadOneAccessible, type Ctx, type InboxScope } from "./scope"
 import { activeMemberIds, actorName, displaySubject, upsertUserState } from "./mutations"
 import { toAttachmentInfo } from "./queries"
+import { discussionReply, mirrorDiscussionReply } from "./discuss"
 
 export const createCommentSchema = z.object({
   body: z.string().max(100_000),
@@ -79,6 +80,8 @@ export async function createComment(
     if (!parent) throw new ApiError(400, "Unknown parent comment", "invalid_parent")
   }
 
+  const linkedReply = await discussionReply(ctx, scope, conv, input.parentId, text)
+  let mirrorId: string | undefined
   const now = new Date()
   const comment = await db.transaction(async (tx) => {
     const [created] = await tx
@@ -96,9 +99,11 @@ export async function createComment(
     // The author has seen everything; commenting follows the conversation.
     await upsertUserState(tx, conversationId, me, { lastReadAt: now, unread: false, ...(isChat ? {} : { following: true }) })
     if (!isChat) for (const uid of mentions) await upsertUserState(tx, conversationId, uid, { following: true })
+    if (linkedReply) mirrorId = await mirrorDiscussionReply(tx, ctx, conv, created!.id, linkedReply)
     return created!
   })
 
+  if (linkedReply && mirrorId) await publish({ orgId: ctx.org.id, type: "comment.created", conversationId: linkedReply.email.id, actorId: me, data: { commentId: mirrorId } }).catch(() => {})
   const atts = await linkCommentAttachments(ctx, comment.id, input.attachmentIds)
 
   const subject = displaySubject(conv)

@@ -355,6 +355,7 @@ export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails, co
               )}
             </DropdownMenuContent>
           </DropdownMenu>
+          {conv.messageCount > 0 && <Button variant="ghost" size="sm" className="gap-1" title="Discuss in Chat" onClick={() => window.parent.postMessage({ type: "bolthub:share-mail", conversationId: conv.id }, "https://bolthub.net")}><MessageSquare className="size-4" /><span className="max-sm:hidden">Discuss in Chat</span></Button>}
           <Button variant="ghost" size="sm" className={cn("gap-1 max-md:hidden", (commentsOpen || commentCount > 0) && "text-brand")} aria-expanded={commentsOpen} onClick={onToggleComments}><MessageSquare className="size-4" />{commentCount > 0 ? commentCount : "Comments"}</Button>
           <HeaderButton label={detailsOpen ? "Hide details" : "Show details"} onClick={onToggleDetails} active={detailsOpen} className="max-md:hidden">
             <PanelRight />
