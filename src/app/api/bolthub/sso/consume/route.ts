@@ -16,6 +16,10 @@ export async function POST(req: NextRequest) {
   try {
     const form = await req.formData()
     const ticket = form.get("ticket")
+    const conversation = form.get("conversation")
+    // Optional destination is an ID only, never a caller-supplied URL. The
+    // conversation page/API still enforces normal Mail membership and access.
+    if (conversation !== null && (typeof conversation !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(conversation))) return fail(400)
     if (typeof ticket !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(ticket)) return fail()
     const hash = hmac(ticket, "bolthub-sso")
     const row = await db.query.loginTokens.findFirst({ where: and(eq(schema.loginTokens.tokenHash, hash), isNull(schema.loginTokens.usedAt), gt(schema.loginTokens.expiresAt, new Date())) })
@@ -36,7 +40,7 @@ export async function POST(req: NextRequest) {
       .where(and(eq(schema.loginTokens.id, row.id), isNull(schema.loginTokens.usedAt), gt(schema.loginTokens.expiresAt, new Date())))
       .returning({ id: schema.loginTokens.id })
     if (!claimed) return fail()
-    const response = NextResponse.redirect(new URL("/w/bolthub/inbox", getAppUrl()), 303)
+    const response = NextResponse.redirect(new URL(conversation ? "/w/bolthub/all/" + conversation : "/w/bolthub/inbox", getAppUrl()), 303)
     response.headers.set("Cache-Control", "no-store")
     response.headers.set("Referrer-Policy", "no-referrer")
     if (!existing || (isManagedId(match.user.id)&&sessionHashFromLabel(existing.session.deviceLabel)!==sessionHash)) {
@@ -46,3 +50,4 @@ export async function POST(req: NextRequest) {
     return response
   } catch { return fail(500) }
 }
+
