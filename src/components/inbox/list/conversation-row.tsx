@@ -225,7 +225,7 @@ export const ConversationRow = memo(function ConversationRow({
                 </span>
               )}
               {item.starred && <Star className="size-3 fill-amber-400 text-amber-400" aria-label="Starred" />}
-              {item.hasAttachments && <Paperclip className="size-3" aria-label="Has attachments" />}
+              {item.hasAttachments && <span title="View conversation attachments" className="cursor-pointer" onClick={e => { if (!selectionMode && !e.shiftKey && !e.metaKey && !e.ctrlKey) window.dispatchEvent(new CustomEvent("bolthub:reveal-thread-attachments", { detail: item.id })) }}><Paperclip className="size-3" aria-label="View conversation attachments" /></span>}
               {item.commentCount > 0 && !isChat && (
                 <span className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-blue-600 dark:text-blue-400" title={`${item.commentCount} internal comments`} aria-label={`${item.commentCount} comments`} onClick={() => { if (!selectionMode) inboxUI.openComposer(item.id, "comment") }}>
                   <MessageSquare className="size-4" />

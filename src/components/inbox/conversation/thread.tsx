@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import { format, isToday, isYesterday } from "date-fns"
-import { MessageSquare } from "lucide-react"
+import { MessageSquare, Paperclip } from "lucide-react"
 import type { ConversationThread, ThreadComment, ThreadEvent, ThreadMessage } from "@/lib/inbox/types"
 import { cn } from "@/lib/utils"
 import { useInbox } from "../inbox-provider"
+import { AttachmentList } from "../attachments"
 import { CommentItem } from "./comment-item"
 import { EventItem } from "./event-item"
 import { MessageItem } from "./message-item"
@@ -50,7 +51,7 @@ export function Thread({ thread, highlightId }: { thread: ConversationThread; hi
       ...(isChat ? thread.comments : []).map((c) => ({ kind: "comment" as const, at: new Date(c.createdAt).getTime(), item: c })),
       ...thread.events.filter((e) => !HIDDEN_EVENTS.has(e.type)).map((e) => ({ kind: "event" as const, at: new Date(e.createdAt).getTime(), item: e })),
     ]
-    return list.sort((a, b) => a.at - b.at)
+    return list.sort((a, b) => isChat ? a.at - b.at : b.at - a.at)
   }, [thread.messages, thread.comments, thread.events, isChat])
 
   // Day separators and chat grouping (consecutive messages by the same author within 5 minutes).
@@ -70,7 +71,25 @@ export function Thread({ thread, highlightId }: { thread: ConversationThread; hi
     })
   }, [entries, isChat])
 
-  const lastMessageId = thread.messages[thread.messages.length - 1]?.id
+  const lastMessageId = isChat ? thread.messages[thread.messages.length - 1]?.id : entries.find(e => e.kind === "message")?.item.id
+  const files = useMemo(() => {
+    const unique = new Map(thread.messages.flatMap(m => m.attachments).map(a => [a.id, a]))
+    return [...unique.values()]
+  }, [thread.messages])
+  const regularFiles = files.filter(a => !a.isInline)
+  const inlineFiles = files.filter(a => a.isInline)
+  const topRef = useRef<HTMLDivElement>(null)
+  const filesRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (isChat) return
+    const reveal = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== conv.id) return
+      filesRef.current?.scrollIntoView({ block: "start" })
+      filesRef.current?.focus({ preventScroll: true })
+    }
+    window.addEventListener("bolthub:reveal-thread-attachments", reveal)
+    return () => window.removeEventListener("bolthub:reveal-thread-attachments", reveal)
+  }, [conv.id, isChat])
   const [expanded, setExpanded] = useState<Set<string>>(() => {
     const ids = new Set<string>()
     if (lastMessageId) ids.add(lastMessageId)
@@ -93,7 +112,7 @@ export function Thread({ thread, highlightId }: { thread: ConversationThread; hi
       return next
     })
 
-  // Scroll: highlighted comment, otherwise the latest entry.
+  // Email begins with newest message; chats stay pinned to the latest entry.
   const endRef = useRef<HTMLDivElement>(null)
   const scrolledFor = useRef<string | null>(null)
   useEffect(() => {
@@ -102,8 +121,8 @@ export function Thread({ thread, highlightId }: { thread: ConversationThread; hi
     requestAnimationFrame(() => {
       const target = highlightId ? document.getElementById(`comment-${highlightId}`) : null
       if (target) target.scrollIntoView({ block: "center" })
-      else if (isChat || entries[entries.length - 1]?.kind !== "message") endRef.current?.scrollIntoView({ block: "end" })
-      else document.getElementById(`message-${lastMessageId}`)?.scrollIntoView({ block: "start" })
+      else if (isChat) endRef.current?.scrollIntoView({ block: "end" })
+      else topRef.current?.scrollIntoView({ block: "start" })
     })
   }, [conv.id, highlightId, isChat, entries, lastMessageId])
 
@@ -130,7 +149,15 @@ export function Thread({ thread, highlightId }: { thread: ConversationThread; hi
   }
 
   return (
-    <div className={cn("flex flex-col", isChat ? "gap-0" : "gap-2")}>
+    <div ref={topRef} className={cn("flex flex-col", isChat ? "gap-0" : "gap-2")}>
+      {!isChat && (files.length > 0 || conv.hasAttachments) && (
+        <section ref={filesRef} tabIndex={-1} aria-label="Conversation attachments" className="mb-2 rounded-lg border bg-card p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold"><Paperclip className="size-4" /> Attachments ({files.length})</h3>
+          <AttachmentList attachments={regularFiles} />
+          {inlineFiles.length > 0 && <details open={regularFiles.length === 0 ? true : undefined} className="mt-2"><summary className="cursor-pointer text-xs text-muted-foreground">Embedded images and files ({inlineFiles.length})</summary><AttachmentList attachments={inlineFiles} includeInline className="mt-2" /></details>}
+          {!files.length && <p className="text-xs text-muted-foreground">This conversation is marked as having attachments, but no attachment files are available yet.</p>}
+        </section>
+      )}
       {/* Mentions of the current user stand out. meId is a UUID (safe to interpolate). */}
       <style>{`.comment-body .mention[data-id="${meId}"]{background:color-mix(in oklch,var(--brand) 38%,transparent);color:var(--foreground)}`}</style>
       {rows.map(({ entry: e, newDay, compact }) => {

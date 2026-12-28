@@ -21,9 +21,9 @@ function FileIcon({ type, className }: { type: string; className?: string }) {
 }
 
 /** Attachments of a message or comment: image thumbnails (lightbox), PDF preview, downloads. */
-export function AttachmentList({ attachments, className }: { attachments: AttachmentInfo[]; className?: string }) {
+export function AttachmentList({ attachments, className, includeInline = false }: { attachments: AttachmentInfo[]; className?: string; includeInline?: boolean }) {
   const [preview, setPreview] = useState<AttachmentInfo | null>(null)
-  const visible = attachments.filter((a) => !a.isInline)
+  const visible = attachments.filter((a) => includeInline || !a.isInline)
   if (!visible.length) return null
   return (
     <div className={cn("flex flex-wrap gap-2", className)}>
