@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto"
 const testUrl = "postgres://postgres@127.0.0.1:55432/bolthub_regression"
 async function main() {
   assert.equal(process.env.DATABASE_URL, testUrl, "Refusing to test against any non-fixture database")
+  process.env.DISPATCH_PROCESS_ROLE = "web"
   const { db, schema } = await import("../src/server/db")
   const { getBootstrap, listChats } = await import("../src/server/conversations/bootstrap")
   const { loadScope } = await import("../src/server/conversations/scope")
@@ -13,6 +14,24 @@ async function main() {
   const { sql } = await import("drizzle-orm")
   const [database] = await db.execute<{ name: string }>(sql`select current_database() as name`)
   assert.equal(database.name, "bolthub_regression")
+  const [limits] = await db.execute<{ application_name: string; statement_timeout: string; lock_timeout: string; idle_timeout: string }>(sql`select current_setting('application_name') as application_name, current_setting('statement_timeout') as statement_timeout, current_setting('lock_timeout') as lock_timeout, current_setting('idle_in_transaction_session_timeout') as idle_timeout`)
+  assert.equal(limits.application_name, "bolthub-dispatch-web")
+  assert.equal(limits.statement_timeout, "1min")
+  assert.equal(limits.lock_timeout, "15s")
+  assert.equal(limits.idle_timeout, "45s")
+  const { createDatabaseProbe } = await import("../src/server/db/health-probe")
+  let attempts = 0
+  let release!: () => void
+  const slow = new Promise<void>(resolve => { release = resolve })
+  const probe = createDatabaseProbe(() => { attempts++; return slow }, 20)
+  assert.deepEqual(await Promise.all([probe(), probe()]), [false, false])
+  assert.equal(await probe(), false)
+  assert.equal(attempts, 1, "timed-out probes must not queue more database work")
+  release()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(await probe(), true)
+  assert.equal(attempts, 2)
+  console.log("[regression] PASS: bounded health probe and web database timeout settings")
   const [org, otherOrg] = await db.insert(schema.organizations).values([
     { name: "Fixture", slug: "bolthub" }, { name: "Other fixture", slug: "other-fixture" }
   ]).returning()
