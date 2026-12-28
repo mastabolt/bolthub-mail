@@ -35,12 +35,14 @@ case "$cmd" in
     echo web > "$mode_file"
     check_data_dir
     migrate
+    export DISPATCH_PROCESS_ROLE=web
     exec node server.js
     ;;
   worker)
     echo worker > "$mode_file"
     check_data_dir
     migrate
+    export DISPATCH_PROCESS_ROLE=worker
     exec node --enable-source-maps dist/worker.mjs
     ;;
   migrate)
