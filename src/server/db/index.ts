@@ -16,7 +16,7 @@ function createDb() {
     connection: {
       application_name: role === "web" ? "bolthub-dispatch-web" : role === "worker" ? "bolthub-dispatch-worker" : "bolthub-dispatch",
       // Only bound interactive web work; bulk IMAP imports and migrations keep their existing limits.
-      ...(role === "web" ? { statement_timeout: "60s", lock_timeout: "15s", idle_in_transaction_session_timeout: "45s" } : {}),
+      ...(role === "web" ? { statement_timeout: 60_000, lock_timeout: 15_000, idle_in_transaction_session_timeout: 45_000 } : {}),
     },
   })
   return drizzle(client, { schema, casing: undefined })
