@@ -202,6 +202,8 @@ export async function draftSharingCandidates(ctx: Ctx, scope: InboxScope, draftI
   const { draft, conversation, mine } = await loadEditableDraft(ctx, scope, draftId)
   if (!mine) throw new ApiError(403, "Only the draft owner can manage collaborators", "forbidden")
   if (!draft.accountId || !conversation.accountId || draft.accountId !== conversation.accountId) return []
+  const ownerLevel = scope.access.get(draft.accountId)
+  if (!ownerLevel || !atLeast(ownerLevel, "reply")) throw new ApiError(403, "Reply access is required to share this draft", "forbidden")
   const members = await db.select({ id: schema.memberships.userId, permissions: schema.roles.permissions })
     .from(schema.memberships).innerJoin(schema.roles, eq(schema.roles.id, schema.memberships.roleId))
     .where(and(eq(schema.memberships.orgId, ctx.org.id), eq(schema.memberships.status, "active"), ne(schema.memberships.userId, ctx.user.id)))

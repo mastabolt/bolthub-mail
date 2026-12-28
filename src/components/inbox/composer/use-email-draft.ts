@@ -253,7 +253,7 @@ export function useEmailDraft({ initial, saveOnMount = false, attachmentIds, onR
   const syncRemote = useCallback(
     (info: DraftInfo | undefined) => {
       if (!info || info.id !== state.current.draft.id) return
-      if (info.version <= state.current.draft.version || state.current.dirty) return
+      if (info.version <= state.current.draft.version || state.current.dirty || state.current.inflight) return
       applyServer(info)
     },
     [applyServer]

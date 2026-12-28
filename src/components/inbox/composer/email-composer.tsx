@@ -144,6 +144,7 @@ export function EmailComposer({
       if (target?.closest('[role="dialog"]') && variant === "inline") return
       if (!target?.closest("[data-email-composer]")) return
       e.preventDefault()
+      if (d.conflict) { toast.warning("Resolve the draft conflict before closing"); return }
       void d.save()
       onClose()
     }
@@ -219,6 +220,7 @@ export function EmailComposer({
           variant="ghost"
           size="icon-sm"
           onClick={() => {
+            if (d.conflict) { toast.warning("Resolve the draft conflict before closing"); return }
             void d.save()
             onClose()
           }}
@@ -270,7 +272,7 @@ export function EmailComposer({
         </div>
       )}
 
-      <div className={cn("min-h-0 flex-1 overflow-y-auto", variant === "inline" && (expanded ? "max-h-[60dvh]" : "max-h-[34dvh]"))}>
+      <div tabIndex={0} aria-label="Email body and signature" className={cn("min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]", variant === "inline" && (expanded ? "max-h-[70dvh]" : draft.signatureId ? "max-h-[min(62dvh,520px)] [&_[contenteditable=true]]:min-h-[88px]" : "max-h-[34dvh]"))}>
         <EditorContent editor={editor} />
         {draft.signatureId && (
           <div
