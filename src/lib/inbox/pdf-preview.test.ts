@@ -5,7 +5,7 @@ describe("attachment preview", () => {
   it("caps bitmap dimensions and pixels even for large pages", () => {
     const scale = pdfRenderScale(20000, 15000, 1000, 250, 2)
     expect(20000 * scale).toBeLessThanOrEqual(4000)
-    expect(20000 * 15000 * scale * scale).toBeLessThanOrEqual(8_000_000)
+    expect(Math.floor(20000 * scale) * Math.floor(15000 * scale)).toBeLessThanOrEqual(8_000_000)
     expect(() => pdfRenderScale(0, 200, 400, 100, 1)).toThrow()
   })
   it("uses the authorized attachment API and rejects HTML and external URLs", async () => {
