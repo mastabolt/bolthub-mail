@@ -20,6 +20,7 @@ import type { Bootstrap } from "@/lib/inbox/types"
 import { InboxProvider, useInbox } from "./inbox-provider"
 import { ResizeHandle } from "./resize-handle"
 import { Sidebar } from "./sidebar"
+import { buildDriveShareCompose } from "@/lib/inbox/drive-share-compose"
 import { BoltHubMailTabs } from "./bolthub-mail-tabs"
 
 const CommandPalette = dynamic(() => import("./command-palette").then((m) => m.CommandPalette), { ssr: false })
@@ -68,6 +69,24 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     function send(message: { type: string; area?: string }) {
       for (const origin of parents) window.parent.postMessage(message, origin)
     }
+    // Parent is the sole source of a Drive-share prefill. It cannot send mail,
+    // change permissions, or replace an existing compose session.
+    const completed = new Set<string>()
+    function receive(event: MessageEvent) {
+      if (!parents.includes(event.origin) || event.source !== window.parent || event.data?.type !== "bolthub:drive-share-compose") return
+      const id = event.data.requestId
+      if (typeof id !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return
+      function reply(ok: boolean) {
+        window.parent.postMessage({ type: "bolthub:drive-share-compose-result", requestId: id, ok }, event.origin)
+      }
+      if (completed.has(id)) { reply(true); return }
+      const init = buildDriveShareCompose(event.data)
+      if (!init || inboxUI.get().compose.open) { reply(false); return }
+      inboxUI.openCompose(init)
+      completed.add(id)
+      reply(true)
+    }
+    window.addEventListener("message", receive)
     send({ type: "bolthub:mail-ready" })
     function navigate(event: MouseEvent) {
       const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null
@@ -81,7 +100,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
       send({ type: "bolthub:navigate", area })
     }
     document.addEventListener("click", navigate, true)
-    return () => document.removeEventListener("click", navigate, true)
+    return () => { document.removeEventListener("click", navigate, true); window.removeEventListener("message", receive) }
   }, [slug, meId])
 
   // Warm up the lazily loaded dialogs so the first ⌘K / compose opens instantly.

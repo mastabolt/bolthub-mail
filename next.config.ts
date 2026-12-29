@@ -46,6 +46,9 @@ const nextConfig: NextConfig = {
       { source: "/((?!w/bolthub(?:/|$)|api/bolthub/sso/consume$).*)", headers: [{ key: "X-Frame-Options", value: "DENY" }] },
       { source: "/api/:path*", headers: [{ key: "Content-Security-Policy", value: apiCsp }] },
       { source: "/api/bolthub/sso/consume", headers: [{ key: "Content-Security-Policy", value: apiCsp.replace("frame-ancestors 'none'", "frame-ancestors https://bolthub.net https://www.bolthub.net") }] },
+      // Only the self-hosted PDF parser worker may compile its packaged WASM decoders.
+      // The application and email-body CSP stay unchanged.
+      { source: "/pdf-preview-v6-5-438/pdf.worker.min.mjs", headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'none'; object-src 'none'" }] },
       // Downloaded attachments / inline previews: never run scripts in our origin.
       {
         source: "/api/w/:slug/attachments/:id",

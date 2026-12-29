@@ -10,9 +10,9 @@
   },
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "node scripts/prepare-pdf-preview.mjs && next dev",
     "dev:worker": "tsx watch --conditions=react-server --tsconfig tsconfig.json src/worker/index.ts",
-    "build": "next build && pnpm build:worker",
+    "build": "node scripts/prepare-pdf-preview.mjs && next build && pnpm build:worker",
     "build:worker": "node scripts/build-worker.mjs",
     "start": "next start",
     "lint": "eslint",
@@ -76,7 +76,8 @@
     "tailwind-merge": "^3.7.0",
     "ua-parser-js": "^2.0.10",
     "vaul": "^1.1.2",
-    "zod": "^4.6.5"
+    "zod": "^4.6.5",
+    "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
