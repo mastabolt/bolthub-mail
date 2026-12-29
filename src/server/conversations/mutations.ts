@@ -9,6 +9,7 @@ import { notify } from "@/server/notifications"
 import { audit } from "@/server/audit"
 import { deleteObject } from "@/server/storage"
 import type { ConversationPatch } from "@/lib/inbox/types"
+import { canChangeEmailTrash } from "@/lib/inbox/trash-permissions"
 import { atLeast, loadAccessible, type AccessibleConversation, type Ctx, type InboxScope } from "./scope"
 import { recomputeConversation } from "./stats"
 
@@ -141,7 +142,9 @@ export async function applyConversationPatch(
   const touchesAssignees = ASSIGN_FIELDS.some(has)
   const touchesTrash = has("trash")
 
-  if (touchesTrash && !ctx.permissions.has("conversations.delete")) {
+  const canDeleteForever = ctx.permissions.has("conversations.delete")
+  const canSoftTrash = ctx.permissions.has("conversations.trash")
+  if (touchesTrash && !canDeleteForever && !canSoftTrash) {
     throw new ApiError(403, "You don't have permission to delete conversations", "forbidden")
   }
 
@@ -188,7 +191,8 @@ export async function applyConversationPatch(
   const effects: Effects = { events: 0, publish: new Set(), webhooks: [], assigned: [] }
   // Changing a conversation (assignments included) needs reply access: people who
   // only see it (through a mention or assignment) can read and comment.
-  const canWorkOn = (r: AccessibleConversation) => r.conversation.kind !== "chat" && atLeast(r.level, "reply")
+  const canWorkOn = (r: AccessibleConversation) => r.conversation.kind !== "chat" && atLeast(r.level, "reply") &&
+    (!touchesTrash || canChangeEmailTrash(r.conversation, r.level, canDeleteForever, canSoftTrash))
 
   await db.transaction(async (tx) => {
     for (const row of rows) {

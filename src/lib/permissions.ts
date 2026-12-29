@@ -31,6 +31,11 @@ export const PERMISSIONS = {
     label: "Assign conversations",
     description: "Assign conversations to teammates and teams.",
   },
+  "conversations.trash": {
+    group: "Conversations",
+    label: "Move mail to Trash",
+    description: "Move emails to Trash and restore them in inboxes with reply access; no permanent deletion.",
+  },
   "conversations.delete": {
     group: "Conversations",
     label: "Delete conversations",

@@ -160,6 +160,7 @@ async function requireBoltHubOrg(token: string, slug: string): Promise<ApiContex
     throw new ApiError(401,"Invalid BoltHub identity","unauthenticated")
   const permissions=new Set(row.role.permissions)
   if(managed && policy){
+    if(policy.mail) permissions.add("conversations.trash")
     if(policy.chat) permissions.add(MANAGED_PROXY)
     else permissions.delete("chats.create")
   }

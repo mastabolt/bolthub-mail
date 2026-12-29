@@ -21,6 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useOrg } from "@/components/app/org-provider"
 import { defaultStatus, parseBox, supportsStatusFilter, type ListFilters, type StatusFilter } from "@/lib/inbox/boxes"
 import { keysFor } from "@/lib/inbox/shortcuts"
+import { canChangeEmailTrash, emailListAccess } from "@/lib/inbox/trash-permissions"
 import type { ConversationListItem } from "@/lib/inbox/types"
 import { cn } from "@/lib/utils"
 import { inboxKeys, useConversationList } from "@/hooks/inbox/queries"
@@ -54,7 +55,7 @@ function RowSkeleton() {
 }
 
 export function ConversationList({ box }: { box: string }) {
-  const { slug, shortcutsEnabled, shortcutScheme } = useInbox()
+  const { slug, shortcutsEnabled, shortcutScheme, bootstrap } = useInbox()
   const { can } = useOrg()
   const router = useRouter()
   const qc = useQueryClient()
@@ -144,11 +145,12 @@ export function ConversationList({ box }: { box: string }) {
   const trashLock = useRef(false)
   const [trashPending, setTrashPending] = useState(false)
   const trashSelected = useCallback((allowCursor = false) => {
-    if (trashLock.current || !can("conversations.delete")) return
+    if (trashLock.current || !(can("conversations.delete") || can("conversations.trash"))) return
     const state = inboxUI.get()
     const targetIds = state.selected.size ? [...state.selected] : allowCursor && !openId && state.cursorId ? [state.cursorId] : []
     const restore = box === "trash"
-    const targets = items.filter(item => targetIds.includes(item.id) && item.kind === "email" && item.isTrash === restore)
+    const targets = items.filter(item => targetIds.includes(item.id) && item.isTrash === restore && canChangeEmailTrash(item, emailListAccess(item, bootstrap.accounts, can("conversations.reply")), can("conversations.delete"), can("conversations.trash")))
+    if (targets.length < targetIds.length) toast.warning(`${targetIds.length - targets.length} selected conversation(s) cannot be ${restore ? "restored" : "moved to Trash"} with your inbox access.`)
     if (!targets.length) return
     if (targets.length > 500) { toast.error("Select up to 500 conversations at a time."); return }
     trashLock.current = true
@@ -166,12 +168,12 @@ export function ConversationList({ box }: { box: string }) {
       },
       onFinish: () => { trashLock.current = false; setTrashPending(false) },
     })
-  }, [can, box, openId, items, run, slug, router, isSearch, q])
+  }, [can, box, openId, items, run, slug, router, isSearch, q, bootstrap.accounts])
 
   // Delete targets checked rows (or the keyboard cursor when no email is open).
   // It never restores or permanently deletes and works independently of optional shortcuts.
   useHotkeys([{ keys: "Delete", allowInConversationList: true,
-    when: () => box !== "trash" && can("conversations.delete") &&
+    when: () => box !== "trash" && (can("conversations.delete") || can("conversations.trash")) &&
       (inboxUI.get().selected.size > 0 || (!openId && !!inboxUI.get().cursorId)) &&
       !document.querySelector('[role="dialog"][data-state="open"],[role="alertdialog"][data-state="open"]'),
     handler: e => { if (!e.shiftKey && !e.repeat) trashSelected(true) },

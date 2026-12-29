@@ -44,6 +44,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useOrg } from "@/components/app/org-provider"
 import { api } from "@/lib/api-client"
 import { pluralize } from "@/lib/inbox/format"
+import { canChangeEmailTrash, emailListAccess } from "@/lib/inbox/trash-permissions"
 import type { ConversationListItem } from "@/lib/inbox/types"
 import { inboxKeys } from "@/hooks/inbox/queries"
 import { inboxUI } from "@/hooks/inbox/store"
@@ -81,7 +82,7 @@ export function BulkBar({ box, items, allSelected, onSelectAll, trashSelected, t
   const allStarred = items.every((i) => i.starred)
   const inTrash = box === "trash"
   const inSpam = box === "spam"
-  const canTrash = can("conversations.delete") && items.some(i => i.kind === "email" && !i.isTrash)
+  const canTrash = items.some(i => i.isTrash === inTrash && canChangeEmailTrash(i, emailListAccess(i, bootstrap.accounts, can("conversations.reply")), can("conversations.delete"), can("conversations.trash")))
 
   const assignedAll = items.length ? items[0]!.assigneeIds.filter((u) => items.every((i) => i.assigneeIds.includes(u))) : []
   const assignedSome = [...new Set(items.flatMap((i) => i.assigneeIds))].filter((u) => !assignedAll.includes(u))
@@ -166,7 +167,7 @@ export function BulkBar({ box, items, allSelected, onSelectAll, trashSelected, t
           </Button>
         </SnoozePicker>
       )}
-      {inTrash && can("conversations.delete") && (
+      {inTrash && canTrash && (
         <IconAction
           label="Restore"
           disabled={trashPending}

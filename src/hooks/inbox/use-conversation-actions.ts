@@ -98,6 +98,33 @@ export function useConversationActions() {
       }
       return { lists, threads }
     },
+    onSuccess: ({ updated }, { patch }) => {
+      if (patch.trash === undefined || !updated.length) return
+      // Only remove/update server-confirmed items; skipped rows stay visible.
+      const accepted = new Set(updated)
+      const ctx = { meId, accounts: bootstrap.accounts }
+      for (const [key, data] of qc.getQueriesData<ListData>({ queryKey: inboxKeys.lists(slug) })) {
+        if (!data) continue
+        const box = String(key[3] ?? "")
+        const filters = (key[4] ?? {}) as ListFilters
+        qc.setQueryData<ListData>(key, {
+          ...data,
+          pages: data.pages.map(p => ({
+            ...p,
+            items: p.items.flatMap(item => {
+              if (!accepted.has(item.id)) return [item]
+              const next = applyPatch(item, patch)
+              return stillMatches(box, filters, next, ctx) ? [next] : []
+            }),
+          })),
+        })
+      }
+      for (const id of updated) {
+        const key = inboxKeys.thread(slug, id)
+        const thread = qc.getQueryData<ConversationThread>(key)
+        if (thread) qc.setQueryData<ConversationThread>(key, { ...thread, conversation: { ...thread.conversation, ...applyPatch(thread.conversation, patch) } })
+      }
+    },
     onError: (err, _vars, snap) => {
       for (const [key, data] of snap?.lists ?? []) qc.setQueryData(key, data)
       for (const [id, thread] of snap?.threads ?? []) qc.setQueryData(inboxKeys.thread(slug, id), thread)

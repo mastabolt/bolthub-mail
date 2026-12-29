@@ -58,6 +58,7 @@ import { UserAvatar } from "@/components/app/user-avatar"
 import { useOrg } from "@/components/app/org-provider"
 import { firstName, memberName, untilLabel } from "@/lib/inbox/format"
 import type { ConversationDetail } from "@/lib/inbox/types"
+import { canChangeEmailTrash } from "@/lib/inbox/trash-permissions"
 import { cn } from "@/lib/utils"
 import { inboxUI, useInboxUI, type PickerKind } from "@/hooks/inbox/store"
 import { useNow } from "@/hooks/inbox/use-now"
@@ -158,6 +159,7 @@ export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails, co
   const labels = conv.labelIds.map((id) => label(id)).filter(Boolean)
   const assignees = conv.assigneeIds.map((id) => member(id)).filter(Boolean)
   const canDelete = can("conversations.delete")
+  const canTrash = canChangeEmailTrash(conv, conv.level, canDelete, can("conversations.trash"))
   const showCreateTask = slug === "bolthub" && conv.kind === "email"
   const createTask = () => window.dispatchEvent(new Event("bolthub:open-email-tasks"))
 
@@ -247,7 +249,7 @@ export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails, co
             </TeamPicker>
           )}
 
-          {writable && conv.kind === "email" && canDelete && (
+          {canTrash && (
             <HeaderButton label={cmd.trashPending ? "Updating Trash…" : conv.isTrash ? "Restore from Trash" : "Delete (move to Trash)"} shortcut={!conv.isTrash && !cmd.trashPending ? "Delete" : undefined} onClick={cmd.toggleTrash} busy={cmd.trashPending} className="max-md:hidden">
               {cmd.trashPending ? <LoaderCircle className="animate-spin" /> : conv.isTrash ? <ArchiveRestore /> : <Trash2 />}
             </HeaderButton>
@@ -340,7 +342,7 @@ export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails, co
                     {conv.isSpam ? <ShieldCheck /> : <ShieldAlert />} {conv.isSpam ? "Not spam" : "Mark as spam"}
                     <Hint action="spam" />
                   </DropdownMenuItem>
-                  {canDelete && (
+                  {canTrash && (
                     <DropdownMenuItem variant={conv.isTrash ? "default" : "destructive"} disabled={cmd.trashPending} onSelect={cmd.toggleTrash}>
                       {cmd.trashPending ? <LoaderCircle className="animate-spin" /> : conv.isTrash ? <ArchiveRestore /> : <Trash2 />} {cmd.trashPending ? "Updating Trash…" : conv.isTrash ? "Restore" : "Move to trash"}
                       <Hint action="trash" />

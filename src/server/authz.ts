@@ -101,7 +101,11 @@ export const loadOrgContext = cache(async (slug: string): Promise<OrgContext | n
   if (!row || row.membership.status !== "active") return null
   if(isManagedId(s.user.id) && (slug!=="bolthub" || !validManagedRole(row.role))) return null
   const permissions = new Set(row.role.permissions)
-  if(isManagedId(s.user.id)) permissions.delete("chats.create")
+  if(isManagedId(s.user.id)) {
+    permissions.delete("chats.create")
+    // Effective capability after exact managed-role validation; mailbox access is rechecked per mutation.
+    permissions.add("conversations.trash")
+  }
   return {
     ...s,
     org: row.org,
