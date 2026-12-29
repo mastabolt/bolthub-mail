@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server"
 import { and, eq, gt, isNull, or } from "drizzle-orm"
 import { ZodError, type ZodType } from "zod"
 import { db, schema } from "@/server/db"
+import { beginDispatchRequest } from "@/server/diagnostics"
 import { AuthError, computeLock, loadOrgContext, type OrgContext } from "@/server/authz"
 import { hashToken } from "@/server/crypto"
 import { getAppUrl } from "@/server/env"
@@ -47,10 +48,15 @@ type Handler<P> = (req: NextRequest, ctx: { params: Promise<P> }) => Promise<Res
 /** Wrap a route handler with uniform error handling. */
 export function route<P = Record<string, string>>(fn: Handler<P>): Handler<P> {
   return async (req, ctx) => {
+    const finish = beginDispatchRequest()
+    const candidate = req.nextUrl.pathname.split("/")[4]
+    const operation = ["chats", "conversations", "members", "bootstrap", "counts", "notifications", "drafts", "presence"].includes(candidate) ? candidate : "other"
     try {
       return await fn(req, ctx)
     } catch (err) {
       return errorResponse(err)
+    } finally {
+      finish(operation)
     }
   }
 }

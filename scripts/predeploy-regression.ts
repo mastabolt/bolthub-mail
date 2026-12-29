@@ -32,6 +32,25 @@ async function main() {
   assert.equal(await probe(), true)
   assert.equal(attempts, 2)
   console.log("[regression] PASS: bounded health probe and web database timeout settings")
+  const { createBoundedEventQueue } = await import("../src/server/realtime-queue")
+  let queuedCount = 0
+  let queueFailure = ""
+  let releaseQueue!: () => void
+  const queueHold = new Promise<void>(resolve => { releaseQueue = resolve })
+  const eventQueue = createBoundedEventQueue<number>(async () => {
+    queuedCount++
+    await queueHold
+  }, reason => { queueFailure = reason }, 2)
+  eventQueue.push(1)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  eventQueue.push(2)
+  eventQueue.push(3)
+  assert.equal(queueFailure, "overflow")
+  releaseQueue()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(queuedCount, 1)
+  assert.equal(eventQueue.pending(), 0)
+  console.log("[regression] PASS: bounded realtime delivery queue")
   const [org, otherOrg] = await db.insert(schema.organizations).values([
     { name: "Fixture", slug: "bolthub" }, { name: "Other fixture", slug: "other-fixture" }
   ]).returning()

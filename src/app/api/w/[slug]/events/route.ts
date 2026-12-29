@@ -3,6 +3,8 @@ import { and, eq, gt, isNull, or } from "drizzle-orm"
 import { errorResponse, requireApiOrg } from "@/server/api"
 import { SESSION_COOKIE, validateSessionToken } from "@/server/auth/session"
 import { subscribe, type RealtimeEvent } from "@/server/realtime"
+import { createBoundedEventQueue } from "@/server/realtime-queue"
+import { recordDispatchDiagnostic } from "@/server/diagnostics"
 import { db, schema } from "@/server/db"
 import { getAccountAccess, visibleConversationIds } from "@/server/access"
 import { assertApiScope } from "@/server/conversations/context"
@@ -69,35 +71,74 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
     if (event.actorId === me) return true
     return canSee(event.conversationId).catch(() => false)
   }
-  let queue = Promise.resolve()
-
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
+      let unsubscribe: (() => void) | undefined
+      let heartbeat: ReturnType<typeof setInterval> | undefined
+      let recheck: ReturnType<typeof setInterval> | undefined
+      let expiry: ReturnType<typeof setTimeout> | undefined
+      let rechecking = false
       const send = (chunk: string) => {
         if (closed) return
+        if (controller.desiredSize !== null && controller.desiredSize <= -32) {
+          recordDispatchDiagnostic("sse_backpressure")
+          cleanup()
+          return
+        }
         try {
           controller.enqueue(encoder.encode(chunk))
         } catch {
           cleanup()
         }
       }
+      const queue = createBoundedEventQueue<RealtimeEvent>(async event => {
+        if (closed || !(await deliverable(event)) || closed) return
+        const { userIds: _recipients, ...payload } = event
+        if (isManagedId(me) && !event.conversationId) delete payload.data
+        void _recipients
+        send(`data: ${JSON.stringify(payload)}\n\n`)
+      }, reason => {
+        recordDispatchDiagnostic(reason === "overflow" ? "sse_queue_overflow" : "sse_delivery_error", { queued: queue.pending() })
+        cleanup()
+      })
+      cleanup = () => {
+        if (closed) return
+        closed = true
+        queue.stop()
+        if (heartbeat) clearInterval(heartbeat)
+        if (recheck) clearInterval(recheck)
+        if (expiry) clearTimeout(expiry)
+        req.signal.removeEventListener("abort", cleanup)
+        unsubscribe?.()
+        try { controller.close() } catch { /* already closed */ }
+      }
+      if (req.signal.aborted) { cleanup(); return }
+      req.signal.addEventListener("abort", cleanup, { once: true })
       send(`retry: 3000\n\n`)
       send(`event: ready\ndata: ${JSON.stringify({ userId: me, at: new Date().toISOString() })}\n\n`)
-
-      const unsubscribe = await subscribe((event) => {
-        if (event.orgId !== orgId) return
-        if (event.userIds && !event.userIds.includes(me)) return
-        // Chained to keep the order of events while visibility is checked.
-        queue = queue.then(async () => {
-          if (closed || !(await deliverable(event))) return
-          const { userIds: _recipients, ...payload } = event
-          if(isManagedId(me)&&!event.conversationId) delete payload.data
-          void _recipients
-          send(`data: ${JSON.stringify(payload)}\n\n`)
+      try {
+        const remove = await subscribe(event => {
+          if (closed || event.orgId !== orgId || (event.userIds && !event.userIds.includes(me))) return
+          queue.push(event)
         })
-      })
-      const heartbeat = setInterval(() => send(`: ping ${Date.now()}\n\n`), HEARTBEAT_MS)
-      const recheck = setInterval(async () => {
+        if (closed) { remove(); return }
+        unsubscribe = remove
+      } catch {
+        recordDispatchDiagnostic("sse_subscribe_error")
+        cleanup()
+        return
+      }
+      heartbeat = setInterval(() => send(`: ping ${Date.now()}\n\n`), HEARTBEAT_MS)
+      // The bridge uses short-lived signed identities rather than native API keys.
+      // Reconnect on expiry so the proxy obtains a fresh identity; never emit logout
+      // simply because the bridge token has reached its normal expiry.
+      if (ctx.via === "api_key" && !ctx.apiKeyId) {
+        expiry = setTimeout(cleanup, Math.max(0, ctx.session.expiresAt.getTime() - Date.now()))
+        return
+      }
+      recheck = setInterval(async () => {
+        if (closed || rechecking) return
+        rechecking = true
         try {
           const session =
             ctx.via === "session"
@@ -121,28 +162,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
             cleanup()
           }
         } catch {
-          /* transient DB error: keep the stream */
+          // Fail closed on failed revalidation, without logging identity data.
+          recordDispatchDiagnostic("sse_revalidation_error")
+          cleanup()
+        } finally {
+          rechecking = false
         }
       }, RECHECK_MS)
-
-      cleanup = () => {
-        if (closed) return
-        closed = true
-        clearInterval(heartbeat)
-        clearInterval(recheck)
-        unsubscribe()
-        try {
-          controller.close()
-        } catch {
-          /* already closed */
-        }
-      }
-      if (req.signal.aborted) cleanup()
-      else req.signal.addEventListener("abort", () => cleanup(), { once: true })
     },
-    cancel() {
-      cleanup()
-    },
+    cancel() { cleanup() },
   })
 
   return new Response(stream, {
