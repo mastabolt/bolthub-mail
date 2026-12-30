@@ -11,6 +11,7 @@ export function sessionHashFromLabel(label:string|null|undefined) {
 }
 export const MANAGED_PROXY = "bolthub.managed.proxy"
 export const CHAT_PREFIX = "bolthub.managed.chat:"
+export const CHAT_MODERATION = "bolthub.managed.chatModeration"
 export function managedId(userId:string) {
   const h=crypto.createHash("sha256").update("bolthub-dispatch-managed-v1:"+userId).digest("hex")
   return "b017b001-"+h.slice(0,4)+"-5"+h.slice(4,7)+"-8"+h.slice(7,10)+"-"+h.slice(10,22)
@@ -19,7 +20,7 @@ export function isManagedId(id:string) { return /^b017b001-[0-9a-f]{4}-5[0-9a-f]
 export function validManagedRole(role:{key:string|null;permissions:string[]}) {
   return role.key===MANAGED_ROLE && role.permissions.length===MANAGED_PERMISSIONS.length && MANAGED_PERMISSIONS.every(p=>role.permissions.includes(p))
 }
-type Policy = {active:true; managed:true; mail:boolean;chat:boolean; mailboxes:string[]; chatIds:string[];peerIds:string[] }
+type Policy = {active:true; managed:true; mail:boolean;chat:boolean; chatModeration?:boolean; mailboxes:string[]; chatIds:string[];peerIds:string[] }
 export function parseManagedPolicy(value:unknown):Policy|null {
   if (!value || typeof value!=="object") return null
   const p=value as Partial<Policy>

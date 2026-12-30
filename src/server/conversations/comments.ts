@@ -4,6 +4,9 @@ import { z } from "zod"
 import { db, schema } from "@/server/db"
 import { ApiError } from "@/server/api"
 import { publish } from "@/server/realtime"
+import { audit } from "@/server/audit"
+import { isManagedId } from "@/server/bolthub-managed"
+import { canDeleteChatMessage } from "@/lib/inbox/chat-moderation"
 import { emitWebhook } from "@/server/jobs"
 import { notify } from "@/server/notifications"
 import { isUuid } from "@/lib/inbox/boxes"
@@ -240,15 +243,33 @@ export async function updateComment(ctx: Ctx, scope: InboxScope, commentId: stri
   return { id: commentId, body: html, mentions }
 }
 
-export async function deleteComment(ctx: Ctx, scope: InboxScope, commentId: string) {
+export async function deleteComment(ctx: Ctx, scope: InboxScope, commentId: string, chatId?: string) {
   const { comment, conversation } = await loadOwnComment(ctx, scope, commentId)
-  if (comment.authorId !== ctx.user.id) throw new ApiError(403, "You can only delete your own comments", "forbidden")
+  const own = comment.authorId === ctx.user.id
+  if (chatId !== undefined) {
+    if (conversation.kind !== "chat" || conversation.id !== chatId || !conversation.chatMemberIds.includes(ctx.user.id)) {
+      throw new ApiError(404, "Message not found in this chat", "not_found")
+    }
+    if (!canDeleteChatMessage(own, isManagedId(ctx.user.id), ctx.permissions)) {
+      throw new ApiError(403, "You can only delete your own messages", "forbidden")
+    }
+  } else if (!own) {
+    throw new ApiError(403, "You can only delete your own comments", "forbidden")
+  }
   await db.transaction(async (tx) => {
-    await tx.update(schema.comments).set({ deletedAt: new Date(), body: "" }).where(eq(schema.comments.id, commentId))
+    const [deleted] = await tx.update(schema.comments).set({ deletedAt: new Date(), body: "" }).where(and(
+      eq(schema.comments.id, commentId), eq(schema.comments.orgId, ctx.org.id),
+      eq(schema.comments.conversationId, conversation.id), isNull(schema.comments.deletedAt)
+    )).returning({ id: schema.comments.id })
+    if (!deleted) throw new ApiError(404, "Comment not found", "not_found")
     await tx
       .update(schema.conversations)
       .set({ commentCount: sql`greatest(${schema.conversations.commentCount} - 1, 0)` })
       .where(eq(schema.conversations.id, conversation.id))
+  })
+  if (chatId !== undefined) await audit({
+    orgId: ctx.org.id, actorId: ctx.user.id, action: own ? "chat.message_deleted" : "chat.message_moderated",
+    targetType: "comment", targetId: commentId, metadata: { conversationId: chatId, authorId: comment.authorId },
   })
   await publish({
     orgId: ctx.org.id,
@@ -256,7 +277,7 @@ export async function deleteComment(ctx: Ctx, scope: InboxScope, commentId: stri
     conversationId: conversation.id,
     actorId: ctx.user.id,
     ...(conversation.kind === "chat" ? { userIds: conversation.chatMemberIds } : {}),
-  })
+  }).catch(err => console.error("[comment delete] event publish failed", err))
 }
 
 const EMOJI_RE = /^(\p{Extended_Pictographic}|\p{Emoji_Presentation}|\p{Regional_Indicator}|[‍️\u{1f3fb}-\u{1f3ff}#*0-9⃣])+$/u

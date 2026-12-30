@@ -2,7 +2,7 @@ import "server-only"
 import { and, eq, gt, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm"
 import { db, schema } from "@/server/db"
 import type { OrgContext } from "@/server/authz"
-import {isManagedId,managedPolicy,CHAT_PREFIX} from "@/server/bolthub-managed"
+import {isManagedId,managedPolicy,CHAT_PREFIX,CHAT_MODERATION} from "@/server/bolthub-managed"
 import { DRAFT_COLLABORATORS } from "@/lib/inbox/draft-sharing"
 const MANAGED_MAIL="bolthub.managed.mail"
 
@@ -28,13 +28,14 @@ export async function getAccountAccess(ctx: Ctx): Promise<Map<string, AccessLeve
   const userId = ctx.user.id
   if(isManagedId(userId)){
     // Clear transient grants so no prior authorization survives a failed policy lookup.
-    for(const p of ctx.permissions) if(p===MANAGED_MAIL||p.startsWith(CHAT_PREFIX)) ctx.permissions.delete(p)
+    for(const p of ctx.permissions) if(p===MANAGED_MAIL||p===CHAT_MODERATION||p.startsWith(CHAT_PREFIX)) ctx.permissions.delete(p)
     const policy=await managedPolicy(userId)
     const result=new Map<string,AccessLevel>()
     if(!policy)return result
     const [org]=await db.select({slug:schema.organizations.slug}).from(schema.organizations).where(eq(schema.organizations.id,orgId)).limit(1)
     if(org?.slug!=="bolthub")return result
     if(policy.chat) for(const id of policy.chatIds) ctx.permissions.add(CHAT_PREFIX+id)
+    if(policy.chat && policy.chatModeration === true) ctx.permissions.add(CHAT_MODERATION)
     if(!policy.mail)return result
     ctx.permissions.add(MANAGED_MAIL)
     const allowed=new Set(policy.mailboxes.map(email=>email.toLowerCase()))
