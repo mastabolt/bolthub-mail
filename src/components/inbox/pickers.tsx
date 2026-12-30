@@ -37,7 +37,8 @@ type PopoverProps = {
  */
 export function AssigneePicker({
   value,
-  conversationIds,
+  conversationIds = [],
+  chatMembers = false,
   partial = [],
   onToggle,
   open,
@@ -45,7 +46,7 @@ export function AssigneePicker({
   children,
   align = "end",
   side,
-}: PopoverProps & { value: string[]; conversationIds: string[]; partial?: string[]; onToggle: (userId: string, assign: boolean) => void }) {
+}: PopoverProps & { value: string[]; conversationIds?: string[]; chatMembers?: boolean; partial?: string[]; onToggle: (userId: string, assign: boolean) => void }) {
   const { members, meId, slug } = useInbox()
   const { can } = useOrg()
   const canAssignOthers = can("conversations.assign")
@@ -53,7 +54,7 @@ export function AssigneePicker({
   const candidates = useQuery({
     queryKey: ["mail-assignment-candidates", slug, meId, ids],
     queryFn: () => api.post<{ ids: string[] }>(`/api/w/${slug}/conversations/assignment-candidates`, { ids }),
-    enabled: open && ids.length > 0 && slug === "bolthub",
+    enabled: open && !chatMembers && ids.length > 0 && slug === "bolthub",
     staleTime: 0,
     gcTime: 0,
     refetchOnMount: "always",
@@ -61,10 +62,10 @@ export function AssigneePicker({
   })
   const sorted = useMemo(() => {
     // Do not present cached or unfiltered users while a fresh permission check is running.
-    const eligible = slug === "bolthub" ? (candidates.isFetching || candidates.isError ? [] : candidates.data?.ids ?? []) : members.map(m => m.id)
+    const eligible = slug === "bolthub" && !chatMembers ? (candidates.isFetching || candidates.isError ? [] : candidates.data?.ids ?? []) : members.map(m => m.id)
     const allowed = members.filter(m => eligible.includes(m.id) && (m.id === meId || canAssignOthers))
     return [...allowed.filter(m => m.id === meId), ...allowed.filter(m => m.id !== meId)]
-  }, [members, meId, slug, canAssignOthers, candidates.data, candidates.isFetching, candidates.isError])
+  }, [members, meId, slug, chatMembers, canAssignOthers, candidates.data, candidates.isFetching, candidates.isError])
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>

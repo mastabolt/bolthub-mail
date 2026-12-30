@@ -85,6 +85,7 @@ export function ChatHeader({ conv, onToggleDetails }: { conv: ConversationDetail
       )}
       {!isDirect && (
         <AssigneePicker
+          chatMembers
           open={adding}
           onOpenChange={setAdding}
           value={conv.chatMemberIds}
