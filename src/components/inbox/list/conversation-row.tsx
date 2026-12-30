@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { memo, useRef, useState } from "react"
+import { memo, useEffect, useState } from "react"
 import { CircleCheck, Clock, Flag, Hash, MessageSquare, Paperclip, RotateCcw, Star } from "lucide-react"
 import { Checkbox } from "@/components/ui/checkbox"
 import { UserAvatar } from "@/components/app/user-avatar"
@@ -12,7 +12,7 @@ import { inboxUI } from "@/hooks/inbox/store"
 import { useNow } from "@/hooks/inbox/use-now"
 import { useInbox } from "../inbox-provider"
 
-const SWIPE_TRIGGER = 88
+import { RowTouchGesture, SWIPE_TRIGGER } from "@/lib/inbox/row-touch-gesture"
 
 export type RowProps = {
   item: ConversationListItem
@@ -57,8 +57,8 @@ export const ConversationRow = memo(function ConversationRow({
 }: RowProps) {
   const { member, label, account, meId } = useInbox()
   const [dx, setDx] = useState(0)
-  const gesture = useRef<{ x: number; y: number; id: number; horizontal: boolean | null } | null>(null)
-  const swiped = useRef(false)
+  const [gesture] = useState(() => new RowTouchGesture())
+  useEffect(() => () => gesture.reset(), [gesture])
 
   const isChat = item.kind === "chat"
   const acc = account(item.accountId)
@@ -74,26 +74,34 @@ export const ConversationRow = memo(function ConversationRow({
   const chatTitle = isChat ? (item.subject ? item.subject : memberName(directMember, "Direct message")) : ""
 
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.pointerType !== "touch" || !onSwipe) return
-    gesture.current = { x: e.clientX, y: e.clientY, id: e.pointerId, horizontal: null }
-    swiped.current = false
+    if (e.pointerType !== "touch") {
+      gesture.reset()
+      setDx(0)
+      return
+    }
+    if (!e.isPrimary) {
+      gesture.cancel()
+      setDx(0)
+      return
+    }
+    // Holding an email enters the existing bulk selection mode. In that
+    // mode, taps toggle rows and swipes cannot perform an unrelated action.
+    if (isChat) return
+    gesture.start(e.pointerId, e.clientX, e.clientY,
+      selectionMode ? undefined : () => onToggleSelect(item, false),
+      !selectionMode && !!onSwipe)
   }
   const onPointerMove = (e: React.PointerEvent) => {
-    const g = gesture.current
-    if (!g || g.id !== e.pointerId) return
-    const mx = e.clientX - g.x
-    const my = e.clientY - g.y
-    if (g.horizontal === null && (Math.abs(mx) > 10 || Math.abs(my) > 10)) g.horizontal = Math.abs(mx) > Math.abs(my)
-    if (g.horizontal) setDx(Math.max(-160, Math.min(160, mx)))
+    const offset = gesture.move(e.pointerId, e.clientX, e.clientY)
+    if (offset !== null) setDx(offset)
   }
-  const onPointerEnd = () => {
-    const g = gesture.current
-    gesture.current = null
-    if (!g?.horizontal) return setDx(0)
-    if (Math.abs(dx) >= SWIPE_TRIGGER && onSwipe) {
-      swiped.current = true
-      onSwipe(item, dx > 0 ? "right" : "left")
-    }
+  const onPointerEnd = (e: React.PointerEvent) => {
+    const direction = gesture.end(e.pointerId)
+    setDx(0)
+    if (direction) onSwipe?.(item, direction)
+  }
+  const onPointerCancel = (e: React.PointerEvent) => {
+    gesture.cancel(e.pointerId)
     setDx(0)
   }
 
@@ -131,18 +139,22 @@ export const ConversationRow = memo(function ConversationRow({
         href={href}
         prefetch={false}
         draggable={false}
-        onClick={(e) => {
-          if (swiped.current) {
+        onClickCapture={(e) => {
+          if (gesture.consumeClick()) {
             e.preventDefault()
-            swiped.current = false
-            return
+            e.stopPropagation()
           }
-          onClick(e, item)
         }}
+        onKeyDown={() => gesture.reset()}
+        onContextMenu={(e) => {
+          if (gesture.shouldSuppressContextMenu()) e.preventDefault()
+        }}
+        onClick={(e) => onClick(e, item)}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerEnd}
-        onPointerCancel={onPointerEnd}
+        onPointerCancel={onPointerCancel}
+        onLostPointerCapture={onPointerCancel}
         style={dx ? { transform: `translateX(${dx}px)` } : undefined}
         className={cn(
           "group/row relative flex touch-pan-y gap-3 bg-card py-2.5 pr-3 pl-4 outline-none transition-[background-color] select-none max-md:py-3",

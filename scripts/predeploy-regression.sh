@@ -21,5 +21,5 @@ unset BOLTHUB_DISPATCH_SSO_SECRET
 echo '[regression] Applying production migrations to fixture database'
 pnpm db:migrate
 node --require ./scripts/regression-server-only.cjs --import tsx scripts/predeploy-regression.ts
-pnpm exec vitest run src/lib/inbox/pdf-preview.test.ts src/lib/inbox/drive-share-compose.test.ts
+pnpm exec vitest run src/lib/inbox/pdf-preview.test.ts src/lib/inbox/drive-share-compose.test.ts src/lib/inbox/row-touch-gesture.test.ts
 echo '[regression] All required checks passed'
