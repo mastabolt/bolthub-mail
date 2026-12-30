@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist"
-import { readPreviewPdf, pdfRenderScale } from "@/lib/inbox/pdf-preview"
+import { readPreviewPdf, pdfRenderScale, renderPreviewFrame } from "@/lib/inbox/pdf-preview"
 
 const assets = "/pdf-preview-v6-5-438/"
 
@@ -13,6 +13,7 @@ export function AttachmentPdfPreview({ url, filename }: { url: string; filename:
   const [zoom, setZoom] = useState(100)
   const [width, setWidth] = useState(640)
   const [rendering, setRendering] = useState(true)
+  const [renderedPage, setRenderedPage] = useState<number | null>(null)
   const [attempt, setAttempt] = useState(0)
   const viewport = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -31,7 +32,7 @@ export function AttachmentPdfPreview({ url, filename }: { url: string; filename:
     let active = true
     let task: PDFDocumentLoadingTask | undefined
     const controller = new AbortController()
-    setDoc(null); setError(""); setPage(1); setZoom(100); setRendering(true)
+    setDoc(null); setError(""); setPage(1); setZoom(100); setRendering(true); setRenderedPage(null)
     void (async () => {
       try {
         const data = await readPreviewPdf(url, controller.signal)
@@ -73,12 +74,14 @@ export function AttachmentPdfPreview({ url, filename }: { url: string; filename:
         const pixelScale = pdfRenderScale(original.width, original.height, width, zoom, Math.min(2, window.devicePixelRatio || 1))
         const display = current.getViewport({ scale: cssScale })
         const surface = current.getViewport({ scale: pixelScale })
-        target.width = Math.max(1, Math.floor(surface.width)); target.height = Math.max(1, Math.floor(surface.height))
-        target.style.width = Math.round(display.width) + "px"; target.style.height = Math.round(display.height) + "px"
-        // Canvas only: never attach annotation actions, forms, links or PDF scripting.
-        task = current.render({ canvas: target, viewport: surface, annotationMode: 0 })
-        await task.promise
-        if (active) setRendering(false)
+        // Render into a detached canvas. A cancelled or superseded render must
+        // never clear the visible page or share a canvas with the next task.
+        const committed = await renderPreviewFrame(target, surface, display, buffer => {
+          // Canvas only: never attach annotation actions, forms, links or PDF scripting.
+          task = current.render({ canvas: buffer, viewport: surface, annotationMode: 0 })
+          return task.promise
+        }, () => active)
+        if (committed && active) { setRenderedPage(page); setRendering(false) }
       } catch {
         if (active) { setError("This page could not be displayed. Try another page or download the PDF."); setRendering(false) }
       }
@@ -96,10 +99,10 @@ export function AttachmentPdfPreview({ url, filename }: { url: string; filename:
       <button className={control} disabled={!doc} aria-label="Fit to width" onClick={() => setZoom(100)}>{zoom}%</button>
       <button className={control} disabled={!doc || zoom >= 250} aria-label="Zoom in" onClick={() => setZoom(n => Math.min(250, n + 25))}>+</button>
     </div>
-    <div ref={viewport} className="min-h-0 flex-1 overflow-auto bg-muted/30 p-4">
+    <div ref={viewport} className="min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-scroll bg-muted/30 p-4" style={{ scrollbarGutter: "stable" }} aria-busy={rendering}>
       {error && <div role="alert" className="mx-auto max-w-md rounded border bg-background p-4 text-center text-sm"><p>{error}</p><button className={control + " mt-3"} onClick={() => setAttempt(n => n + 1)}>Retry</button></div>}
-      {!error && rendering && <p role="status" className="p-3 text-center text-sm text-muted-foreground">Loading PDF…</p>}
-      <canvas ref={canvas} role="img" aria-label={"PDF page " + page} className="mx-auto block bg-white shadow" style={{ display: !error && !rendering ? "block" : "none" }}/>
+      {!error && rendering && <p role="status" className={renderedPage === null ? "p-3 text-center text-sm text-muted-foreground" : "sr-only"}>{renderedPage === null ? "Loading PDF…" : "Updating PDF page…"}</p>}
+      <canvas ref={canvas} role="img" aria-label={"PDF page " + (renderedPage ?? page)} aria-hidden={renderedPage === null || !!error} className="mx-auto block max-w-none bg-white shadow" style={{ visibility: !error && renderedPage !== null ? "visible" : "hidden" }}/>
     </div>
   </div>
 }
