@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation"
 import { useMemo, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { api } from "@/lib/api-client"
 import { format } from "date-fns"
 import { CalendarDays, Clock, Settings2, UserRound, Users, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -35,6 +37,7 @@ type PopoverProps = {
  */
 export function AssigneePicker({
   value,
+  conversationIds,
   partial = [],
   onToggle,
   open,
@@ -42,14 +45,26 @@ export function AssigneePicker({
   children,
   align = "end",
   side,
-}: PopoverProps & { value: string[]; partial?: string[]; onToggle: (userId: string, assign: boolean) => void }) {
-  const { members, meId } = useInbox()
+}: PopoverProps & { value: string[]; conversationIds: string[]; partial?: string[]; onToggle: (userId: string, assign: boolean) => void }) {
+  const { members, meId, slug } = useInbox()
   const { can } = useOrg()
   const canAssignOthers = can("conversations.assign")
+  const ids = [...new Set(conversationIds)].sort()
+  const candidates = useQuery({
+    queryKey: ["mail-assignment-candidates", slug, meId, ids],
+    queryFn: () => api.post<{ ids: string[] }>(`/api/w/${slug}/conversations/assignment-candidates`, { ids }),
+    enabled: open && ids.length > 0 && slug === "bolthub",
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: "always",
+    retry: false,
+  })
   const sorted = useMemo(() => {
-    const me = members.find((m) => m.id === meId)
-    return [...(me ? [me] : []), ...members.filter((m) => m.id !== meId)]
-  }, [members, meId])
+    // Do not present cached or unfiltered users while a fresh permission check is running.
+    const eligible = slug === "bolthub" ? (candidates.isFetching || candidates.isError ? [] : candidates.data?.ids ?? []) : members.map(m => m.id)
+    const allowed = members.filter(m => eligible.includes(m.id) && (m.id === meId || canAssignOthers))
+    return [...allowed.filter(m => m.id === meId), ...allowed.filter(m => m.id !== meId)]
+  }, [members, meId, slug, canAssignOthers, candidates.data, candidates.isFetching, candidates.isError])
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -58,7 +73,7 @@ export function AssigneePicker({
         <Command>
           <CommandInput placeholder="Assign to…" autoFocus />
           <CommandList className="max-h-80">
-            <CommandEmpty>No teammates found.</CommandEmpty>
+            <CommandEmpty>{candidates.isFetching ? "Checking mailbox access…" : candidates.isError ? "Unable to verify mailbox access. Reopen to retry." : "No eligible mailbox teammates found."}</CommandEmpty>
             <CommandGroup heading="Teammates">
               {sorted.map((m) => {
                 const checked = value.includes(m.id)

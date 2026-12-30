@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm"
 import { db, schema } from "@/server/db"
 import { notify } from "@/server/notifications"
 import { emitWebhook } from "@/server/jobs"
+import { eligibleAssignmentIds } from "@/server/conversations/assignment-access"
 
 /**
  * Automatic assignment of conversations to team members (team workload
@@ -22,7 +23,7 @@ export function isAssignStrategy(value: string | null | undefined): value is Ass
  * (teams.lastAssignedUserId). The team row is locked so concurrent picks
  * rotate correctly.
  */
-export async function pickTeamMember(orgId: string, teamId: string, strategy: AssignStrategy): Promise<string | null> {
+export async function pickTeamMember(orgId: string, teamId: string, strategy: AssignStrategy, eligible?: Set<string>): Promise<string | null> {
   return db.transaction(async (tx) => {
     const [team] = await tx
       .select({ id: schema.teams.id, lastAssignedUserId: schema.teams.lastAssignedUserId })
@@ -39,7 +40,7 @@ export async function pickTeamMember(orgId: string, teamId: string, strategy: As
       where tm.team_id = ${teamId} and (u.away_until is null or u.away_until <= now())
       order by tm.created_at, tm.user_id
     `)
-    const ids = candidates.map((r) => r.user_id)
+    const ids = candidates.map((r) => r.user_id).filter(id => !eligible || eligible.has(id))
     if (!ids.length) return null
 
     // Rotation order starting right after the last assignee
@@ -101,9 +102,11 @@ export async function assignConversation(opts: {
 }): Promise<boolean> {
   const conv = await db.query.conversations.findFirst({
     where: and(eq(schema.conversations.id, opts.conversationId), eq(schema.conversations.orgId, opts.orgId)),
-    columns: { id: true, number: true, subject: true, customSubject: true, accountId: true },
+    columns: { id: true, number: true, subject: true, customSubject: true, accountId: true, kind: true, createdBy: true },
   })
   if (!conv) return false
+  const org = await db.query.organizations.findFirst({ where: eq(schema.organizations.id, opts.orgId), columns: { slug: true } })
+  if (org?.slug === "bolthub" && !(await eligibleAssignmentIds(opts.orgId, [conv], [opts.userId])).includes(opts.userId)) return false
   const added = await db.transaction(async (tx) => {
     const rows = await tx
       .insert(schema.conversationAssignees)
@@ -160,7 +163,14 @@ export async function autoAssignToTeam(opts: {
   reason: "auto" | "rule"
   ruleId?: string
 }): Promise<string | null> {
-  const userId = await pickTeamMember(opts.orgId, opts.teamId, opts.strategy)
+  const org = await db.query.organizations.findFirst({ where: eq(schema.organizations.id, opts.orgId), columns: { slug: true } })
+  let eligible: Set<string> | undefined
+  if (org?.slug === "bolthub") {
+    const conv = await db.query.conversations.findFirst({ where: and(eq(schema.conversations.id, opts.conversationId), eq(schema.conversations.orgId, opts.orgId)), columns: { kind: true, accountId: true, createdBy: true } })
+    if (!conv) return null
+    eligible = new Set(await eligibleAssignmentIds(opts.orgId, [conv]))
+  }
+  const userId = await pickTeamMember(opts.orgId, opts.teamId, opts.strategy, eligible)
   if (!userId) return null
   await assignConversation({ ...opts, userId })
   return userId

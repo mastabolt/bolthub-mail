@@ -128,6 +128,7 @@ export function BulkBar({ box, items, allSelected, onSelectAll, trashSelected, t
       )}
       {!inTrash && (
         <AssigneePicker
+          conversationIds={ids}
           open={picker === "assign"}
           onOpenChange={(o) => setPicker(o ? "assign" : null)}
           value={assignedAll}

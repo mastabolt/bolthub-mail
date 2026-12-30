@@ -135,6 +135,20 @@ async function main() {
   // Trash is recoverable and mailbox-scoped. Exercise the actual mutation and
   // refreshed list queries on multiple accounts, with read-only and cross-org controls.
   const { applyConversationPatch } = await import("../src/server/conversations/mutations")
+  const { assignmentCandidates } = await import("../src/server/conversations/assignment-access")
+  const assignCtx = { ...ctx, permissions: new Set([...perms, "conversations.assign"]) }
+  const assignScope = await loadScope(assignCtx)
+  assert.deepEqual(await assignmentCandidates(assignCtx, assignScope, [mail.id]), [user.id])
+  await assert.rejects(() => applyConversationPatch(assignCtx, assignScope, [mail.id], { addAssigneeIds: [peer.id] }), /already have access/)
+  await assert.rejects(() => applyConversationPatch(assignCtx, assignScope, [mail.id], { assigneeIds: [managed.id] }), /already have access/)
+  authorized = true
+  assert.deepEqual(new Set(await assignmentCandidates(assignCtx, assignScope, [mail.id])), new Set([user.id, managed.id]))
+  assert.deepEqual(await assignmentCandidates(assignCtx, assignScope, [mail.id, hiddenMail.id]), [])
+  assert.deepEqual((await applyConversationPatch(assignCtx, assignScope, [mail.id], { addAssigneeIds: [managed.id] })).updated, [mail.id])
+  authorized = false
+  assert.deepEqual(await assignmentCandidates(assignCtx, assignScope, [mail.id]), [user.id])
+  assert.deepEqual((await applyConversationPatch(assignCtx, assignScope, [mail.id], { removeAssigneeIds: [managed.id] })).updated, [mail.id])
+  console.log("[regression] PASS: verified mailbox assignment candidates, denied unshared and revoked users, allowed authorized assignment, and removal after revocation")
   const [second, third, readOnly] = await db.insert(schema.accounts).values([
     { orgId: org.id, name: "Fixture second", email: "second@example.invalid", status: "active" },
     { orgId: org.id, name: "Fixture third", email: "third@example.invalid", status: "active" },

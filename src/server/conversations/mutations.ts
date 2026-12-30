@@ -12,6 +12,7 @@ import type { ConversationPatch } from "@/lib/inbox/types"
 import { canChangeEmailTrash } from "@/lib/inbox/trash-permissions"
 import { atLeast, loadAccessible, type AccessibleConversation, type Ctx, type InboxScope } from "./scope"
 import { recomputeConversation } from "./stats"
+import { eligibleAssignmentIds } from "./assignment-access"
 
 const c = schema.conversations
 const cus = schema.conversationUserState
@@ -194,6 +195,15 @@ export async function applyConversationPatch(
   const canWorkOn = (r: AccessibleConversation) => r.conversation.kind !== "chat" && atLeast(r.level, "reply") &&
     (!touchesTrash || canChangeEmailTrash(r.conversation, r.level, canDeleteForever, canSoftTrash))
 
+  // A BoltHub assignment must not create mailbox access. Validate the full writable selection before any mutation.
+  if (ctx.org.slug === "bolthub" && requestedAssignees.length) {
+    const writable = rows.filter(canWorkOn)
+    // An empty writable selection is handled by the existing permission checks below.
+    if (writable.length) {
+      const eligible = new Set(await eligibleAssignmentIds(ctx.org.id, writable.map(r => r.conversation), requestedAssignees))
+      if (requestedAssignees.some(id => !eligible.has(id))) throw new ApiError(403, "Assign only to active users who already have access to every selected mailbox.", "mailbox_assignee_forbidden")
+    }
+  }
   await db.transaction(async (tx) => {
     for (const row of rows) {
       const conv = row.conversation

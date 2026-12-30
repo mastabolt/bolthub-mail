@@ -210,7 +210,7 @@ export function ConversationHeader({ conv, cmd, detailsOpen, onToggleDetails, co
           )}
 
           {writable && (
-            <AssigneePicker open={picker === "assign"} onOpenChange={(o) => setPicker(o ? "assign" : null)} value={conv.assigneeIds} onToggle={cmd.toggleAssignee}>
+            <AssigneePicker conversationIds={[conv.id]} open={picker === "assign"} onOpenChange={(o) => setPicker(o ? "assign" : null)} value={conv.assigneeIds} onToggle={cmd.toggleAssignee}>
               <Button variant="ghost" size="sm" className={cn("h-8 gap-1 px-1.5", MOBILE_ANCHOR)} aria-label="Assign">
                 {assignees.length ? (
                   <span className="flex -space-x-1.5">
