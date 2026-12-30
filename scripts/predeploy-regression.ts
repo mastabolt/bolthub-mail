@@ -270,7 +270,7 @@ async function main() {
   const { discussEmail, discussionReply, mirrorDiscussionReply } = await import("../src/server/conversations/discuss")
   const { eq } = await import("drizzle-orm")
   const [discussionChat] = await db.insert(schema.conversations).values({ orgId: org.id, number: 3000, kind: "chat", subject: "Discussion fixture", chatMemberIds: [user.id, peer.id] }).returning()
-  const request = { chatId: discussionChat.id, requestId: randomUUID(), note: "Please review <this>", syncReplies: true }
+  const request = { chatId: discussionChat.id, requestId: randomUUID(), note: "@Peer Please review <this>", syncReplies: true, mentions: [{ dispatchUserId: peer.id, name: "Peer", start: 0, end: 5 }] }
   await assert.rejects(() => discussEmail(ctx, scope, mail.id, request), /Everyone/)
   await db.insert(schema.accountAccess).values({ accountId: allowed.id, userId: peer.id, level: "read" })
   const shared = await discussEmail(ctx, scope, mail.id, request)
@@ -279,6 +279,14 @@ async function main() {
   assert.equal(duplicate.created, false)
   assert.equal(duplicate.chatCommentId, shared.chatCommentId)
   assert.equal(duplicate.emailCommentId, shared.emailCommentId)
+  assert.deepEqual(shared.mentionIds, [peer.id])
+  assert.deepEqual(duplicate.mentionIds, [peer.id])
+  for (const commentId of [shared.chatCommentId, shared.emailCommentId]) {
+    const comment = await db.query.comments.findFirst({ where: eq(schema.comments.id, commentId) })
+    assert.deepEqual(comment?.mentions, [peer.id])
+    assert(comment?.body.includes('data-id="' + peer.id + '"'))
+  }
+  await assert.rejects(() => discussEmail(ctx, scope, mail.id, { ...request, requestId: randomUUID(), mentions: [{ ...request.mentions[0], dispatchUserId: randomUUID() }] }), /Invalid discussion mention/)
   const peerCtx = { org, user: peer, permissions: new Set(perms) }
   const peerScope = await loadScope(peerCtx)
   assert.equal(await discussionReply(peerCtx, peerScope, discussionChat, null, "Ordinary chat"), null)
