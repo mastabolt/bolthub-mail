@@ -1,8 +1,8 @@
 "use client"
 
 import { useState } from "react"
-import { useParams, useRouter } from "next/navigation"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useRouter } from "next/navigation"
+import { useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query"
 import { AtSign, Bell, BellRing, CheckCheck, MessageSquare, SquareCheckBig, UserCheck } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -11,7 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { UserAvatar } from "@/components/app/user-avatar"
 import { api } from "@/lib/api-client"
 import { relative } from "@/lib/inbox/format"
-import type { NotificationItem } from "@/lib/inbox/types"
+import type { NotificationItem, NotificationPage } from "@/lib/inbox/types"
 import { cn } from "@/lib/utils"
 import { inboxKeys, useNotifications } from "@/hooks/inbox/queries"
 import { useInbox } from "./inbox-provider"
@@ -29,10 +29,9 @@ export function NotificationsButton({ onNavigate }: { onNavigate?: () => void })
   const { slug, member } = useInbox()
   const [open, setOpen] = useState(false)
   const router = useRouter()
-  const params = useParams<{ box?: string }>()
   const qc = useQueryClient()
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = useNotifications(slug)
-  const items = data?.pages.flatMap((p) => p.items) ?? []
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = useNotifications(slug, true)
+  const items = data?.pages.flatMap((p) => p.items).filter(n=>!n.readAt) ?? []
   const unread = data?.pages[0]?.unreadCount ?? 0
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">(() =>
     typeof Notification === "undefined" ? "unsupported" : Notification.permission
@@ -40,6 +39,13 @@ export function NotificationsButton({ onNavigate }: { onNavigate?: () => void })
 
   const mark = useMutation({
     mutationFn: (input: { ids?: string[]; all?: boolean; read?: boolean }) => api.post(`/api/w/${slug}/notifications`, input),
+    onMutate: async () => { await qc.cancelQueries({ queryKey: inboxKeys.notifications(slug) }) },
+    onSuccess: (_result, input) => {
+      if (input.read === false) return
+      const ids = new Set(input.ids ?? [])
+      const count = input.all ? 0 : Math.max(0, unread - items.filter(n=>ids.has(n.id)).length)
+      qc.setQueryData<InfiniteData<NotificationPage>>([...inboxKeys.notifications(slug), 'unread'], old=>old ? {...old,pages:old.pages.map(p=>({...p,unreadCount:count,items:p.items.filter(n=>!input.all&&!ids.has(n.id))}))} : old)
+    },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: inboxKeys.notifications(slug) })
     },
@@ -51,12 +57,12 @@ export function NotificationsButton({ onNavigate }: { onNavigate?: () => void })
     setOpen(false)
     onNavigate?.()
     if (n.type === "task") {
-      router.push(`/w/${slug}/tasks`)
+      router.push(`/w/${slug}/tasks${typeof n.data?.taskId === "string" ? `?task=${encodeURIComponent(n.data.taskId)}` : ""}`)
       return
     }
     if (!n.conversationId) return
     if (n.type === "draft_shared" && typeof n.data?.draftId === "string") { router.push(`/w/${slug}/drafts/${n.conversationId}?draft=${encodeURIComponent(n.data.draftId)}`); return }
-    const box = n.type === "chat" ? "chats" : params.box && params.box !== "chats" ? decodeURIComponent(params.box) : "inbox"
+    const box = n.conversationKind === "chat" || n.type === "chat" ? "chats" : "inbox"
     router.push(`/w/${slug}/${box}/${n.conversationId}${n.commentId ? `#comment-${n.commentId}` : ""}`)
   }
 
@@ -113,6 +119,7 @@ export function NotificationsButton({ onNavigate }: { onNavigate?: () => void })
                 <li key={n.id}>
                   <button
                     type="button"
+                    disabled={mark.isPending}
                     onClick={() => openItem(n)}
                     className={cn(
                       "flex w-full gap-3 px-3 py-2.5 text-left outline-none hover:bg-muted focus-visible:bg-muted",
@@ -136,7 +143,7 @@ export function NotificationsButton({ onNavigate }: { onNavigate?: () => void })
               )
             })}
           </ul>
-          {hasNextPage && (
+          {hasNextPage && unread > items.length && (
             <div className="p-2">
               <Button variant="ghost" size="sm" className="w-full" disabled={isFetchingNextPage} onClick={() => fetchNextPage()}>
                 {isFetchingNextPage ? "Loading…" : "Load more"}

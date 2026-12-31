@@ -105,11 +105,11 @@ export function useMessageBody(slug: string, messageId: string, images: boolean,
   })
 }
 
-export function useNotifications(slug: string) {
+export function useNotifications(slug: string, unreadOnly = false) {
   return useInfiniteQuery({
-    queryKey: inboxKeys.notifications(slug),
+    queryKey: [...inboxKeys.notifications(slug), ...(unreadOnly ? ['unread'] : [])],
     queryFn: ({ pageParam }) =>
-      api.get<NotificationPage>(`/api/w/${slug}/notifications?limit=30${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`),
+      api.get<NotificationPage>(`/api/w/${slug}/notifications?limit=30${unreadOnly ? '&unread=1' : ''}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     staleTime: 10_000,

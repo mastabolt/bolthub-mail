@@ -259,6 +259,7 @@ export type MessageBody = {
 }
 
 export type NotificationItem = {
+  conversationKind?: string | null
   id: string
   type: string
   title: string

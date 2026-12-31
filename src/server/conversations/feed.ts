@@ -1,5 +1,5 @@
 import "server-only"
-import { and, desc, eq, ilike, inArray, isNull, lt, or, sql } from "drizzle-orm"
+import { and, desc, eq, getTableColumns, ilike, inArray, isNull, lt, or, sql } from "drizzle-orm"
 import { db, schema } from "@/server/db"
 import { ApiError } from "@/server/api"
 import { publish } from "@/server/realtime"
@@ -53,7 +53,7 @@ export async function listNotifications(ctx: Ctx, opts: { cursor?: string | null
   const base = and(eq(n.orgId, ctx.org.id), eq(n.userId, ctx.user.id), managedFilter, opts.mailComments ? and(inArray(n.type, ['comment', 'mention']), sql`exists (select 1 from ${schema.conversations} where ${schema.conversations.id} = ${n.conversationId} and ${schema.conversations.kind} = 'email')`) : undefined)
   const [rows, counts] = await Promise.all([
     db
-      .select()
+      .select({...getTableColumns(n), conversationKind: sql<string | null>`(select ${schema.conversations.kind} from ${schema.conversations} where ${schema.conversations.id}=${n.conversationId} and ${schema.conversations.orgId}=${n.orgId})`})
       .from(n)
       .where(and(base, before ? lt(n.createdAt, before) : undefined, opts.unreadOnly ? isNull(n.readAt) : undefined))
       .orderBy(desc(n.createdAt))
@@ -70,6 +70,7 @@ export async function listNotifications(ctx: Ctx, opts: { cursor?: string | null
       body: r.body,
       actorId: r.actorId,
       conversationId: r.conversationId,
+      conversationKind: r.conversationKind,
       commentId: r.commentId,
       data: r.data,
       readAt: r.readAt?.toISOString() ?? null,
