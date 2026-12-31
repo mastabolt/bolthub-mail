@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { AlertCircle, CalendarClock, ChevronDown, Ellipsis, Forward, ImageOff, Paperclip, Reply, ReplyAll, Send, Undo2 } from "lucide-react"
+import { AlertCircle, CalendarClock, ChevronDown, Ellipsis, Forward, ImageOff, Paperclip, Reply, ReplyAll, Send, Undo2, UserPlus } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import {
@@ -25,13 +25,19 @@ import { inboxUI } from "@/hooks/inbox/store"
 import { AttachmentList } from "../attachments"
 import { useInbox } from "../inbox-provider"
 import { MessageFrame } from "./message-frame"
+import { canSaveAddress, SaveParticipantDialog } from "./save-participant-dialog"
 
-function AddressList({ label, list }: { label: string; list: Participant[] }) {
+function AddressList({ label, list, ownAddresses, onSelect }: { label: string; list: Participant[]; ownAddresses: ReadonlySet<string>; onSelect: (p: Participant) => void }) {
   if (!list.length) return null
   return (
     <>
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 break-words">{list.map(formatAddress).join(", ")}</dd>
+      <dd className="min-w-0 space-y-1">
+        {list.map((p, i) => <div key={`${p.email}-${i}`} className="flex items-start gap-1.5">
+          <span className="min-w-0 flex-1 break-words">{formatAddress(p)}</span>
+          {canSaveAddress(p, ownAddresses) && <button type="button" title="Add to contacts" aria-label={`Add ${p.email} to contacts`} className="flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onClick={(e) => { e.stopPropagation(); onSelect(p) }}><UserPlus className="size-3.5" /> Add</button>}
+        </div>)}
+      </dd>
     </>
   )
 }
@@ -148,7 +154,10 @@ export function MessageItem({
   onToggle: () => void
   canReply: boolean
 }) {
-  const { account, member, ownAddresses } = useInbox()
+  const { slug, account, member, ownAddresses } = useInbox()
+  const [contact, setContact] = useState<Participant | null>(null)
+  const [addressesOpen, setAddressesOpen] = useState(false)
+  const selectContact = (p: Participant) => { setAddressesOpen(false); setContact(p) }
   const from: Participant = { name: message.fromName, email: message.fromEmail }
   const author = message.direction === "outbound" && message.authorId ? member(message.authorId) : undefined
   const acc = account(message.accountId)
@@ -189,8 +198,9 @@ export function MessageItem({
             <span className="text-[13.5px] font-semibold">{participantName(from)}</span>
             {from.name && <span className="truncate text-xs text-muted-foreground">{from.email}</span>}
             {author && <span className="text-xs text-muted-foreground">· sent by {memberName(author)}</span>}
+            {canSaveAddress(from, ownAddresses) && <button type="button" title="Add to contacts" aria-label={`Add ${from.email} to contacts`} className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onClick={(e) => { e.stopPropagation(); selectContact(from) }}><UserPlus className="size-3.5" /> Add to contacts</button>}
           </div>
-          <Popover>
+          <Popover open={addressesOpen} onOpenChange={setAddressesOpen}>
             <PopoverTrigger asChild>
               <button
                 type="button"
@@ -204,13 +214,13 @@ export function MessageItem({
                 <ChevronDown className="size-3 shrink-0" />
               </button>
             </PopoverTrigger>
-            <PopoverContent align="start" className="w-[min(28rem,calc(100vw-2rem))] text-xs">
+            <PopoverContent align="start" onClick={(e) => e.stopPropagation()} className="max-h-[65vh] overflow-y-auto w-[min(28rem,calc(100vw-2rem))] text-xs">
               <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
-                <AddressList label="From" list={[from]} />
-                <AddressList label="Reply-To" list={message.replyTo} />
-                <AddressList label="To" list={message.to} />
-                <AddressList label="Cc" list={message.cc} />
-                <AddressList label="Bcc" list={message.bcc} />
+                <AddressList label="From" list={[from]} ownAddresses={ownAddresses} onSelect={selectContact} />
+                <AddressList label="Reply-To" list={message.replyTo} ownAddresses={ownAddresses} onSelect={selectContact} />
+                <AddressList label="To" list={message.to} ownAddresses={ownAddresses} onSelect={selectContact} />
+                <AddressList label="Cc" list={message.cc} ownAddresses={ownAddresses} onSelect={selectContact} />
+                <AddressList label="Bcc" list={message.bcc} ownAddresses={ownAddresses} onSelect={selectContact} />
                 <dt className="text-muted-foreground">Date</dt>
                 <dd>{fullTime(message.date)}</dd>
                 <dt className="text-muted-foreground">Subject</dt>
@@ -282,6 +292,7 @@ export function MessageItem({
           )}
         </div>
       </header>
+      {contact && <SaveParticipantDialog key={contact.email} slug={slug} participant={contact} onClose={() => setContact(null)} />}
       <div className="px-4 pb-4">
         <MessageBodyView message={message} />
         <AttachmentList attachments={message.attachments} className="mt-3" />

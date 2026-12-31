@@ -233,7 +233,7 @@ function hasAddress(email: string) {
 
 /**
  * The contact for an address as the member sees it (primary or alternate
- * email): the shared one if it exists, else their private one; a primary
+ * email): the member’s personal copy if it exists, else a visible shared one; a primary
  * match wins over an alternate one.
  */
 export async function getContactByEmail(ctx: Ctx, email: string) {
@@ -242,7 +242,7 @@ export async function getContactByEmail(ctx: Ctx, email: string) {
     .select()
     .from(schema.contacts)
     .where(and(await visibleContactsWhere(ctx), hasAddress(e)))
-    .orderBy(sql`${schema.contacts.ownerUserId} is not null`, sql`lower(${schema.contacts.email}) <> ${e}`)
+    .orderBy(sql`${schema.contacts.ownerUserId} is null`, sql`lower(${schema.contacts.email}) <> ${e}`)
     .limit(1)
   return row ?? null
 }
@@ -251,17 +251,19 @@ export async function getContactByEmail(ctx: Ctx, email: string) {
  * Existing contact that a new/changed contact with these addresses would
  * collide with (primary or alternate emails): shared contacts are unique per
  * workspace, private ones per owner. A private copy of an address that is
- * already in the shared book is also refused.
+ * already in the shared book is also refused unless explicitly saving a personal copy.
  */
 export async function findEmailConflict(
   ctx: Pick<Ctx, "org" | "user">,
   emails: string | string[],
-  opts: { isPrivate: boolean; excludeId?: string }
+  opts: { isPrivate: boolean; excludeId?: string; allowSharedCopy?: boolean }
 ) {
   const c = schema.contacts
   const list = [...new Set((Array.isArray(emails) ? emails : [emails]).map(normalizeEmail).filter(Boolean))]
   if (!list.length) return null
-  const scope = opts.isPrivate ? or(isNull(c.ownerUserId), eq(c.ownerUserId, ctx.user.id))! : isNull(c.ownerUserId)
+  const scope = opts.isPrivate
+    ? (opts.allowSharedCopy ? eq(c.ownerUserId, ctx.user.id) : or(isNull(c.ownerUserId), eq(c.ownerUserId, ctx.user.id))!)
+    : isNull(c.ownerUserId)
   const [row] = await db
     .select({ id: c.id, ownerUserId: c.ownerUserId, email: c.email, alternateEmails: c.alternateEmails })
     .from(c)

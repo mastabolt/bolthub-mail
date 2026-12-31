@@ -60,7 +60,7 @@ export const PATCH = route<P>(async (req, { params }) => {
   // Addresses (primary and alternates) are unique among shared contacts and among each member's private contacts
   if (input.email !== undefined || input.alternateEmails !== undefined || input.isPrivate !== undefined) {
     const addresses = [patch.email ?? contact.email, ...(patch.alternateEmails ?? contact.alternateEmails)]
-    const conflict = await findEmailConflict(ctx, addresses, { isPrivate: willBePrivate, excludeId: contact.id })
+    const conflict = await findEmailConflict(ctx, addresses, { isPrivate: willBePrivate, excludeId: contact.id, allowSharedCopy: willBePrivate && Boolean(contact.ownerUserId) })
     if (conflict) throw new ApiError(409, `${conflict.email} already belongs to another contact`, "conflict", { id: conflict.id })
   }
   if (input.name !== undefined) patch.name = input.name || null
