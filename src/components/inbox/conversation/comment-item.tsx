@@ -33,6 +33,7 @@ import { AttachmentList } from "../attachments"
 import { EmojiPickerPopover } from "../emoji-picker"
 import { useInbox } from "../inbox-provider"
 import { EditorContent, PROSE, isEditorEmpty, useCommentEditor } from "../composer/editor"
+import { useCommentMentionMembers } from "../composer/use-comment-mention-members"
 
 function useThreadCache(conversationId: string) {
   const { slug } = useInbox()
@@ -62,8 +63,9 @@ function useThreadCache(conversationId: string) {
   }
 }
 
-function EditForm({ comment, onDone }: { comment: ThreadComment; onDone: () => void }) {
-  const { slug, members } = useInbox()
+function EditForm({ comment, conversationId, isChat, onDone }: { comment: ThreadComment; conversationId: string; isChat: boolean; onDone: () => void }) {
+  const { slug } = useInbox()
+  const members = useCommentMentionMembers(conversationId, isChat)
   const qc = useQueryClient()
   const save = useMutation({
     mutationFn: (body: string) => api.patch(`/api/w/${slug}/comments/${comment.id}`, { body }),
@@ -184,7 +186,7 @@ export function CommentItem({
           </div>
         )}
         {editing ? (
-          <EditForm comment={comment} onDone={() => setEditing(false)} />
+          <EditForm comment={comment} conversationId={conversationId} isChat={variant === "chat"} onDone={() => setEditing(false)} />
         ) : (
           comment.body && (
             <div

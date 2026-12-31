@@ -16,6 +16,7 @@ import { useInbox } from "../inbox-provider"
 import { AttachButton } from "./composer-parts"
 import { EditorContent, isEditorEmpty, useCommentEditor } from "./editor"
 import { useUploads } from "./use-uploads"
+import { useCommentMentionMembers } from "./use-comment-mention-members"
 
 const storageKey = (id: string) => `dispatch:comment-draft:${id}`
 
@@ -49,7 +50,8 @@ export function CommentBox({
   onSent?: () => void
   onEscape?: () => void
 }) {
-  const { slug, members, meId, bootstrap } = useInbox()
+  const { slug, meId, bootstrap } = useInbox()
+  const members = useCommentMentionMembers(conversationId, variant === "chat")
   const qc = useQueryClient()
   const uploads = useUploads(slug, bootstrap.settings.maxAttachmentMb)
   const [empty, setEmpty] = useState(true)

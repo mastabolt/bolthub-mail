@@ -16,6 +16,7 @@ import { loadOneAccessible, type Ctx, type InboxScope } from "./scope"
 import { activeMemberIds, actorName, displaySubject, upsertUserState } from "./mutations"
 import { toAttachmentInfo } from "./queries"
 import { discussionReply, mirrorDiscussionReply } from "./discuss"
+import { eligibleAssignmentIds } from "./assignment-access"
 
 export const createCommentSchema = z.object({
   body: z.string().max(100_000),
@@ -29,14 +30,28 @@ function plainPreview(text: string, max = 280) {
   return text.replace(/\s+/g, " ").trim().slice(0, max)
 }
 
-/**
- * Mentions stored on a comment: active members other than the author. A
- * mention shares the conversation with that member, so a self-mention would
- * keep it visible after the author's inbox access is revoked.
- */
-async function storedMentions(ctx: Ctx, mentionIds: string[]) {
-  const members = await activeMemberIds(ctx.org.id, mentionIds.filter(isUuid))
-  return [...new Set(mentionIds)].filter((id) => members.has(id) && id !== ctx.user.id)
+type MentionTarget = { kind: string; accountId: string | null }
+
+/** Mail mentions never confer mailbox access. The picker and write path must
+ * both resolve current mailbox policy, independently of prior mentions. */
+export async function mailMentionCandidates(ctx: Ctx, scope: InboxScope, id: string) {
+  const row = await loadOneAccessible(ctx, scope, id)
+  if (!row) throw new ApiError(404, "Conversation not found", "not_found")
+  if (row.conversation.kind !== "email") return []
+  return (await eligibleAssignmentIds(ctx.org.id, [row.conversation])).filter(id => id !== ctx.user.id)
+}
+
+async function storedMentions(ctx: Ctx, target: MentionTarget, mentionIds: string[]) {
+  const ids = [...new Set(mentionIds)].filter(id => id !== ctx.user.id)
+  if (target.kind !== "chat") {
+    const eligible = new Set(await eligibleAssignmentIds(ctx.org.id, [target], ids.filter(isUuid)))
+    if (ids.some(id => !eligible.has(id))) {
+      throw new ApiError(403, "Mention only teammates who already have access to this mailbox. Remove the unavailable mention and try again.", "mailbox_mention_forbidden")
+    }
+    return ids
+  }
+  const members = await activeMemberIds(ctx.org.id, ids.filter(isUuid))
+  return ids.filter(id => members.has(id))
 }
 
 /** Attach previously uploaded files (mine, not yet linked) to a comment. */
@@ -73,7 +88,7 @@ export async function createComment(
   const { html, mentionIds, text } = sanitizeCommentHtml(input.body)
   if (!text && !input.attachmentIds.length) throw new ApiError(400, "Comment is empty", "empty_comment")
 
-  const mentions = await storedMentions(ctx, mentionIds)
+  const mentions = await storedMentions(ctx, conv, mentionIds)
 
   if (input.parentId) {
     const parent = await db.query.comments.findFirst({
@@ -214,7 +229,7 @@ export async function updateComment(ctx: Ctx, scope: InboxScope, commentId: stri
   if (comment.authorId !== ctx.user.id) throw new ApiError(403, "You can only edit your own comments", "forbidden")
   const { html, mentionIds, text } = sanitizeCommentHtml(body)
   if (!text) throw new ApiError(400, "Comment is empty", "empty_comment")
-  const mentions = await storedMentions(ctx, mentionIds)
+  const mentions = await storedMentions(ctx, conversation, mentionIds)
   await db
     .update(schema.comments)
     .set({ body: html, mentions, editedAt: new Date() })
