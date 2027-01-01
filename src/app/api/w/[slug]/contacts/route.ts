@@ -61,7 +61,7 @@ export const POST = route<P>(async (req, { params }) => {
   if (alternates.invalid.length) throw new ApiError(400, `Not a valid email address: ${alternates.invalid[0]}`, "validation_error")
   // Uniqueness is per scope (one shared contact per address, one private contact per address per owner),
   // across primary and alternate emails
-  const existing = await findEmailConflict(ctx, [email, ...alternates.emails], { isPrivate: Boolean(input.isPrivate) })
+  const existing = await findEmailConflict(ctx, [email, ...alternates.emails], { isPrivate: Boolean(input.isPrivate), allowSharedCopy: Boolean(input.isPrivate) })
   if (existing) {
     const where = existing.ownerUserId ? "your private contacts" : "the shared address book"
     throw new ApiError(409, `${existing.email} is already in ${where}`, "conflict", { id: existing.id })

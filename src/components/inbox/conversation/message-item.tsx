@@ -292,7 +292,7 @@ export function MessageItem({
           )}
         </div>
       </header>
-      {contact && <SaveParticipantDialog key={contact.email} slug={slug} participant={contact} onClose={() => setContact(null)} />}
+      {contact && <SaveParticipantDialog key={contact.email} slug={slug} participant={contact} message={message} conversationId={conversationId} mailboxName={acc?.name} onClose={() => setContact(null)} />}
       <div className="px-4 pb-4">
         <MessageBodyView message={message} />
         <AttachmentList attachments={message.attachments} className="mt-3" />
